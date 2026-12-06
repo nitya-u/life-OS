@@ -93,7 +93,7 @@ function chipTexture(label: string, badge: string | null, fontFamily: string) {
   return { tex, aspect: w / h };
 }
 
-/** The core's face: the Life OS mark and "One list". */
+/** The core's face: the logo mark and "One list". */
 function coreTexture(fontFamily: string) {
   const s = 512;
   const canvas = document.createElement("canvas");

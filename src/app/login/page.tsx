@@ -2,8 +2,9 @@ import type { Metadata, Viewport } from "next";
 import Link from "next/link";
 import { Logo } from "@/components/Logo";
 import { SignInForm } from "@/components/SignInForm";
+import { APP_NAME } from "@/lib/brand";
 
-export const metadata: Metadata = { title: "Sign in · Life OS" };
+export const metadata: Metadata = { title: `Sign in · ${APP_NAME}` };
 export const viewport: Viewport = { themeColor: "#050505" };
 
 export default function LoginPage() {
@@ -14,7 +15,7 @@ export default function LoginPage() {
           <Logo size={48} className="text-[#f3efe7]" />
         </Link>
         <div>
-          <h1 className="text-2xl font-semibold">Sign in to Life OS</h1>
+          <h1 className="text-2xl font-semibold">Sign in to {APP_NAME}</h1>
           <p className="mt-1 text-sm text-white/60">Private to Nitya. We&apos;ll email you a one-time link.</p>
         </div>
         <SignInForm autoFocus />

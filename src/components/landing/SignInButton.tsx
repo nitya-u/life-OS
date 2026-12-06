@@ -2,6 +2,7 @@
 import { useEffect, useRef } from "react";
 import { Logo } from "@/components/Logo";
 import { SignInForm } from "@/components/SignInForm";
+import { APP_NAME } from "@/lib/brand";
 
 /** Opens the magic-link form in a sheet (bottom sheet on phones, centred card on desktop). */
 export function SignInButton({ className, children }: { className?: string; children: React.ReactNode }) {
@@ -20,14 +21,14 @@ export function SignInButton({ className, children }: { className?: string; chil
       </button>
       <dialog
         ref={ref}
-        aria-label="Sign in to Life OS"
+        aria-label={`Sign in to ${APP_NAME}`}
         onClick={(e) => e.target === ref.current && ref.current?.close()}
         className="signin-sheet m-0 mt-auto w-full max-w-none bg-transparent p-0 text-white backdrop:bg-black/60 backdrop:backdrop-blur-sm min-[640px]:m-auto min-[640px]:max-w-md"
       >
         <div className="rounded-t-3xl border border-white/10 bg-[#111]/95 p-6 pb-[max(1.5rem,env(safe-area-inset-bottom))] shadow-2xl min-[640px]:rounded-3xl">
           <div className="mb-6 flex items-center justify-between">
             <span className="flex items-center gap-2 text-sm font-medium tracking-wide text-white/80">
-              <Logo size={20} className="text-[#f3efe7]" /> Life OS
+              <Logo size={20} className="text-[#f3efe7]" /> {APP_NAME}
             </span>
             <button
               type="button"

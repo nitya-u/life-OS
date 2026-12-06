@@ -6,6 +6,7 @@ import { Hero3D } from "@/components/landing/Hero3D";
 import { SignInButton } from "@/components/landing/SignInButton";
 import { FlowDiagram } from "@/components/landing/FlowDiagram";
 import "./landing.css";
+import { APP_NAME, ASSISTANT } from "@/lib/brand";
 
 // Public landing page. proxy.ts shows it at "/" to signed-out visitors; signed-in visitors get the app.
 
@@ -13,17 +14,17 @@ const serif = Instrument_Serif({ weight: "400", style: ["normal", "italic"], sub
 
 export const metadata: Metadata = {
   metadataBase: new URL("https://www.nityaumat.com"),
-  title: "Nitya Umat · Life OS",
-  description: "Nitya Umat's personal operating system. Every inbox, calendar, workout and payment flows into one assistant that plans the day.",
+  title: `Nitya Umat · ${APP_NAME}`,
+  description: `Nitya Umat's personal assistant, ${ASSISTANT}. Every inbox, calendar, workout and payment flows to her, and she plans the day.`,
   alternates: { canonical: "/" },
   openGraph: {
-    title: "Nitya Umat · Life OS",
+    title: `Nitya Umat · ${APP_NAME}`,
     description: "Everything I run, in one quiet place.",
     url: "/",
     siteName: "Nitya Umat",
     type: "website",
   },
-  twitter: { card: "summary_large_image", title: "Nitya Umat · Life OS", description: "Everything I run, in one quiet place." },
+  twitter: { card: "summary_large_image", title: `Nitya Umat · ${APP_NAME}`, description: "Everything I run, in one quiet place." },
 };
 
 export const viewport: Viewport = { themeColor: "#050505" };
@@ -59,12 +60,12 @@ export default function Landing() {
           <Hero3D />
           <div className="wrap relative z-10 flex w-full flex-col justify-end pt-24 pb-[max(2.5rem,env(safe-area-inset-bottom))] min-[1024px]:justify-center min-[1024px]:pb-0">
             <div className="enter max-w-xl">
-              <p className="mb-4 text-sm tracking-[0.18em] text-white/55 uppercase">Life OS</p>
+              <p className="mb-4 text-sm tracking-[0.18em] text-white/55 uppercase">Meet {ASSISTANT}</p>
               <h1 className="text-[clamp(2.6rem,9vw,5.6rem)] leading-[0.98] font-semibold tracking-[-0.035em]">
                 Everything I run, in one <em className="font-serif font-normal text-[#ffc98a] italic">quiet</em> place.
               </h1>
               <p className="mt-5 max-w-md text-[17px] leading-relaxed text-white/65">
-                Every inbox, calendar, workout and payment flows into one assistant. It sorts what matters, drafts the replies and guards the hour for the gym.
+                Every inbox, calendar, workout and payment flows to {ASSISTANT}. She sorts what matters, drafts the replies and guards the hour for the gym.
               </p>
               <div className="mt-8 flex flex-col gap-3 min-[480px]:flex-row">
                 <SignInButton className={primary}>Sign in</SignInButton>
@@ -84,7 +85,7 @@ export default function Landing() {
                 <span className="whitespace-nowrap">Every inbox in.</span> <span className="whitespace-nowrap text-white/45">One list out.</span>
               </h2>
               <p className="mx-auto mt-5 max-w-xl text-[17px] leading-relaxed text-white/60">
-                Mail, calendars, chat, projects, recovery, money and renewals all arrive on their own. Life OS reads each one, pulls out what needs me and ranks it across everything.
+                Mail, calendars, chat, projects, recovery, money and renewals all arrive on their own. {ASSISTANT} reads each one, pulls out what needs me and ranks it across everything.
               </p>
             </div>
             <div className="mt-14 min-[1024px]:mt-20">

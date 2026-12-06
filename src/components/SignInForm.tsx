@@ -1,9 +1,10 @@
 "use client";
 import { useEffect, useState } from "react";
 import { browserClient } from "@/lib/supabase/browser";
+import { APP_NAME } from "@/lib/brand";
 
 const ERRORS: Record<string, string> = {
-  "not-allowed": "That email can't sign in here. Life OS is private.",
+  "not-allowed": `That email can't sign in here. ${APP_NAME} is private.`,
   "link-failed": "That link didn't work. It may have expired or been opened in a different browser. Request a new one.",
 };
 
@@ -40,7 +41,7 @@ export function SignInForm({ autoFocus = false }: { autoFocus?: boolean }) {
       <div className="grid gap-2" role="status">
         <p className="text-lg font-medium text-white">Check your inbox.</p>
         <p className="text-sm text-white/60">
-          A sign-in link is on its way to <span className="text-white">{email}</span>. It opens Life OS on this device.
+          A sign-in link is on its way to <span className="text-white">{email}</span>. It opens {APP_NAME} on this device.
         </p>
         <button type="button" onClick={() => setState("idle")} className="mt-2 justify-self-start text-sm text-white/60 underline-offset-4 hover:text-white hover:underline">
           Use a different email

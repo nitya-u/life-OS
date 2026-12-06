@@ -1,4 +1,5 @@
 import { Logo } from "@/components/Logo";
+import { ASSISTANT } from "@/lib/brand";
 
 /**
  * Many sources -> one core -> what you get. Pure SVG + CSS: pulses run along each
@@ -67,7 +68,7 @@ const pOutX = [62, 180, 298];
 
 export function FlowDiagram() {
   return (
-    <div className="flow-diagram" role="img" aria-label="Email, calendar, Slack, ClickUp, Whoop, bank, invoices and renewals all flow into Life OS, which turns them into Today, Tasks and Drafts.">
+    <div className="flow-diagram" role="img" aria-label={`Email, calendar, Slack, ClickUp, Whoop, bank, invoices and renewals all flow to ${ASSISTANT}, who turns them into Today, Tasks and Drafts.`}>
       {/* Wide */}
       <div className="relative hidden aspect-[1000/520] w-full min-[1024px]:block">
         <svg viewBox="0 0 1000 520" className="absolute inset-0 h-full w-full" fill="none" aria-hidden="true">
