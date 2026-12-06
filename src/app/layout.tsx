@@ -5,9 +5,9 @@ import "./globals.css";
 const sans = Geist({ variable: "--font-geist-sans", subsets: ["latin"] });
 
 export const metadata: Metadata = {
-  title: "Life OS",
-  description: "Nitya's personal operating system",
-  appleWebApp: { capable: true, title: "Life OS", statusBarStyle: "black-translucent" },
+  title: "Martha",
+  description: "Nitya's personal assistant",
+  appleWebApp: { capable: true, title: "Martha", statusBarStyle: "black-translucent" },
 };
 
 export const viewport: Viewport = {
