@@ -11,17 +11,22 @@ Everything here uses free tiers except the Claude API (pay per use).
 5. Authentication → URL configuration: add `https://<your-vercel-domain>/auth/callback` as a redirect URL.
 
 ## 2. Google Cloud (one project covers every Google account)
-1. Create a project, enable **Gmail API**, **Google Calendar API** and **Cloud Pub/Sub API**.
-2. OAuth consent screen:
-   - If every account is on Google Workspace under one organization, choose **Internal**: no Google review needed.
-   - Otherwise choose **External** and leave it in **Testing**, adding each of your addresses as a test user. That works for a single user but Google expires the sign-in every 7 days, so you'd reconnect weekly. Publishing removes that but Gmail scopes then need Google's security review.
-   - Scopes: `gmail.modify`, `calendar.readonly`, `calendar.events`, `openid`, `email`, `profile`.
-3. Credentials → OAuth client ID → Web application. Redirect URI: `https://<your-vercel-domain>/api/google/callback` (and `http://localhost:3000/api/google/callback` for local).
+Everything is set up once, up front, so later features (Drive pick-up, editing Sheets/Docs, contacts, tasks) never need another round.
+
+1. Create a project. APIs & Services → Library → enable: **Gmail API, Google Calendar API, Google Drive API, Google Docs API, Google Sheets API, Google Slides API, People API, Google Tasks API, Cloud Pub/Sub API**.
+2. Google Auth Platform:
+   - Branding: name "Life OS", logo, support email.
+   - Audience: **External**, then **Publish app** (In production). The accounts are on separate Workspaces, so Internal isn't possible; Testing would expire sign-ins every 7 days. Unverified is fine for personal use (under 100 users): on each first connect click Advanced → Go to Life OS.
+   - Data Access → scopes: `openid`, `email`, `profile`, `gmail.modify`, `gmail.settings.basic`, `calendar`, `drive`, `documents`, `spreadsheets`, `presentations`, `contacts`, `tasks` (the list in `src/lib/google/oauth.ts`).
+3. Clients → Web application. Redirect URI: `https://www.nityaumat.com/api/google/callback` (and `http://localhost:3000/api/google/callback` for local). Client ID/secret → `GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET`.
 4. Pub/Sub (instant mail capture):
    - Create topic `gmail-push`. Grant `gmail-api-push@system.gserviceaccount.com` the **Pub/Sub Publisher** role on it.
-   - Create a service account (e.g. `gmail-push-invoker`).
-   - Create a **push** subscription to `https://<your-vercel-domain>/api/webhooks/gmail`, with authentication on, using that service account, audience = the same URL.
-   - Set `GMAIL_PUBSUB_TOPIC=projects/<project>/topics/gmail-push`, `GMAIL_PUSH_SERVICE_ACCOUNT=<that service account email>`, `GMAIL_PUSH_AUDIENCE=<the push URL>`.
+   - Create a service account `gmail-push-invoker` (no roles needed).
+   - Create a **push** subscription on the topic to `https://www.nityaumat.com/api/webhooks/gmail`, authentication on, that service account, audience = the same URL.
+   - Set `GMAIL_PUBSUB_TOPIC=projects/<project-id>/topics/gmail-push`, `GMAIL_PUSH_SERVICE_ACCOUNT=<service account email>`, `GMAIL_PUSH_AUDIENCE=https://www.nityaumat.com/api/webhooks/gmail`.
+5. Optional, per Workspace: in each Workspace's Admin console → Security → API controls → App access control, mark the Life OS client ID as **Trusted**, so admin policies never block it.
+
+Drive changes arrive by Drive's own push channels to the app, so they need no extra Pub/Sub setup.
 
 ## 2b. Microsoft 365 (Prospicience)
 Done once by whoever is admin of the prospicience.in Microsoft 365 tenant.
