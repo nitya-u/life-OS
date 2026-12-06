@@ -19,7 +19,7 @@ function toRow(calendarId: string, businessId: string | null, e: calendar_v3.Sch
   const allDay = !!e.start?.date && !e.start?.dateTime;
   return {
     calendar_id: calendarId,
-    google_event_id: e.id!,
+    external_event_id: e.id!,
     title: redactSensitive(e.summary ?? null),
     starts_at: e.start?.dateTime ?? (e.start?.date ? `${e.start.date}T00:00:00+05:30` : null),
     ends_at: e.end?.dateTime ?? (e.end?.date ? `${e.end.date}T00:00:00+05:30` : null),
@@ -55,18 +55,18 @@ export async function syncCalendarAccount(accountId: string) {
       await db.from("calendars").upsert(
         {
           account_id: accountId,
-          google_calendar_id: c.id!,
+          external_calendar_id: c.id!,
           summary: c.summaryOverride ?? c.summary ?? c.id,
           is_primary: !!c.primary,
           included: c.accessRole === "owner",
         },
-        { onConflict: "account_id,google_calendar_id", ignoreDuplicates: true },
+        { onConflict: "account_id,external_calendar_id", ignoreDuplicates: true },
       );
     }
 
     const { data: calendars } = await db
       .from("calendars")
-      .select("id, google_calendar_id, sync_token")
+      .select("id, external_calendar_id, sync_token")
       .eq("account_id", accountId)
       .eq("included", true);
 
@@ -79,7 +79,7 @@ export async function syncCalendarAccount(accountId: string) {
         let data: calendar_v3.Schema$Events;
         try {
           ({ data } = await cal.events.list({
-            calendarId: c.google_calendar_id,
+            calendarId: c.external_calendar_id,
             singleEvents: true,
             maxResults: 250,
             pageToken,
@@ -100,10 +100,10 @@ export async function syncCalendarAccount(accountId: string) {
         if (live.length) {
           const { error } = await db
             .from("calendar_events")
-            .upsert(live.map((e) => toRow(c.id, account.business_id, e)), { onConflict: "calendar_id,google_event_id" });
+            .upsert(live.map((e) => toRow(c.id, account.business_id, e)), { onConflict: "calendar_id,external_event_id" });
           if (error) throw error;
         }
-        if (gone.length) await db.from("calendar_events").delete().eq("calendar_id", c.id).in("google_event_id", gone);
+        if (gone.length) await db.from("calendar_events").delete().eq("calendar_id", c.id).in("external_event_id", gone);
         changed += live.length + gone.length;
         pageToken = data.nextPageToken ?? undefined;
         nextSyncToken = data.nextSyncToken ?? nextSyncToken;

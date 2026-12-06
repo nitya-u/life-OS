@@ -1,5 +1,8 @@
 "use server";
 import { revalidatePath } from "next/cache";
+import { after } from "next/server";
+import { renewOutlookSubscriptions } from "@/lib/microsoft/subscriptions";
+import { runSync } from "@/lib/jobs/sync";
 import { serverClient, currentOwner } from "@/lib/supabase/server";
 
 async function db() {
@@ -65,4 +68,34 @@ export async function logExpense(form: FormData) {
     source: "manual",
   });
   revalidatePath("/money");
+}
+
+/** Adds a Microsoft 365 shared mailbox (e.g. contact@) read through a connected user's login. */
+export async function addSharedMailbox(form: FormData) {
+  const address = String(form.get("address") ?? "").trim().toLowerCase();
+  const via = String(form.get("via") ?? "");
+  if (!address.includes("@") || !via) return;
+  const { data, error } = await (await db())
+    .from("connected_accounts")
+    .upsert(
+      {
+        provider: "microsoft",
+        external_account_id: address,
+        display_name: address,
+        business_id: String(form.get("business_id") ?? "") || null,
+        mailbox_type: "shared",
+        token_account_id: via,
+        send_as: [address],
+        status: "active",
+      },
+      { onConflict: "provider,external_account_id" },
+    )
+    .select("id")
+    .single();
+  if (error) throw error;
+  after(async () => {
+    await renewOutlookSubscriptions(data.id).catch((e) => console.error("subscribe failed", e));
+    await runSync({ accountIds: [data.id], calendars: false });
+  });
+  revalidatePath("/settings");
 }

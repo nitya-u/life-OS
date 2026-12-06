@@ -2,6 +2,9 @@ import "server-only";
 import { adminClient } from "../supabase/admin";
 import { syncGmailAccount, renewGmailWatch } from "../google/gmail-sync";
 import { syncCalendarAccount } from "../google/calendar-sync";
+import { syncOutlookAccount } from "../microsoft/outlook-sync";
+import { syncOutlookCalendar } from "../microsoft/outlook-calendar-sync";
+import { renewOutlookSubscriptions } from "../microsoft/subscriptions";
 import { extractPending } from "../brain/extract";
 import { embedPending } from "../search-index";
 
@@ -19,30 +22,54 @@ async function logRun<T>(job: string, accountId: string | null, fn: () => Promis
   }
 }
 
-async function activeGoogleAccounts(): Promise<string[]> {
-  const { data } = await adminClient()
+type Acct = { id: string; provider: "google" | "microsoft" };
+
+async function activeMailAccounts(ids?: string[]): Promise<Acct[]> {
+  let q = adminClient()
     .from("connected_accounts")
-    .select("id")
-    .eq("provider", "google")
+    .select("id, provider")
+    .in("provider", ["google", "microsoft"])
     .eq("status", "active");
-  return (data ?? []).map((a) => a.id);
+  if (ids) q = q.in("id", ids);
+  const { data } = await q;
+  return (data ?? []) as Acct[];
 }
 
 /** Capture everything new, then turn it into tasks and make it searchable. */
 export async function runSync(opts: { accountIds?: string[]; calendars?: boolean } = {}) {
-  const ids = opts.accountIds ?? (await activeGoogleAccounts());
-  const gmail = await Promise.all(ids.map((id) => logRun("gmail", id, () => syncGmailAccount(id))));
+  const accounts = await activeMailAccounts(opts.accountIds);
+  const mail = await Promise.all(
+    accounts.map((a) =>
+      a.provider === "google"
+        ? logRun("gmail", a.id, () => syncGmailAccount(a.id))
+        : logRun("outlook", a.id, () => syncOutlookAccount(a.id)),
+    ),
+  );
   const calendar =
-    opts.calendars === false ? [] : await Promise.all(ids.map((id) => logRun("calendar", id, () => syncCalendarAccount(id))));
+    opts.calendars === false
+      ? []
+      : await Promise.all(
+          accounts.map((a) =>
+            a.provider === "google"
+              ? logRun("calendar", a.id, () => syncCalendarAccount(a.id))
+              : logRun("outlook-calendar", a.id, () => syncOutlookCalendar(a.id)),
+          ),
+        );
   const extraction = await logRun("extract", null, () => extractPending());
   const embedded = await logRun("embed", null, () => embedPending());
-  return { gmail, calendar, extraction, embedded };
+  return { mail, calendar, extraction, embedded };
 }
 
-/** Once a day: renew Gmail push watches (they lapse after 7 days) and do a full pass. */
+/** Once a day: renew push subscriptions (Gmail lapses after 7 days, Outlook after 3 here) and do a full pass. */
 export async function runDaily() {
-  const ids = await activeGoogleAccounts();
-  const watches = await Promise.all(ids.map((id) => logRun("gmail-watch", id, () => renewGmailWatch(id))));
-  const sync = await runSync({ accountIds: ids });
+  const accounts = await activeMailAccounts();
+  const watches = await Promise.all(
+    accounts.map((a) =>
+      a.provider === "google"
+        ? logRun("gmail-watch", a.id, () => renewGmailWatch(a.id))
+        : logRun("outlook-subscribe", a.id, () => renewOutlookSubscriptions(a.id)),
+    ),
+  );
+  const sync = await runSync({ accountIds: accounts.map((a) => a.id) });
   return { watches, sync };
 }

@@ -1,17 +1,18 @@
 import { Suspense } from "react";
 import { Loading } from "@/components/Loading";
 import { serverClient } from "@/lib/supabase/server";
-import { addBusiness, addPerson } from "../actions";
+import { addBusiness, addPerson, addSharedMailbox } from "../actions";
 
 async function SettingsContent({ searchParams }: PageProps<"/settings">) {
   const params = await searchParams;
   const db = await serverClient();
   const [{ data: businesses }, { data: accounts }, { data: people }] = await Promise.all([
     db.from("businesses").select("id, slug, name, domains").order("name"),
-    db.from("connected_accounts").select("id, provider, external_account_id, status, last_synced_at, last_error, businesses(name)").order("created_at"),
+    db.from("connected_accounts").select("id, provider, mailbox_type, external_account_id, status, last_synced_at, last_error, businesses(name)").order("created_at"),
     db.from("people").select("id, name, emails, role, businesses(name)").order("name"),
   ]);
   const input = "rounded-lg bg-slate-100 px-3 py-2 dark:bg-slate-800";
+  const msUsers = (accounts ?? []).filter((a) => a.provider === "microsoft" && a.mailbox_type === "user");
 
   return (
     <>
@@ -26,6 +27,10 @@ async function SettingsContent({ searchParams }: PageProps<"/settings">) {
             <li key={a.id}>
               <p className="font-medium">
                 {a.external_account_id}{" "}
+                <span className="chip bg-slate-100 text-slate-500">
+                  {a.provider === "microsoft" ? "Outlook" : "Google"}
+                  {a.mailbox_type === "shared" ? " · shared" : ""}
+                </span>{" "}
                 <span className={`chip ${a.status === "active" ? "bg-emerald-50 text-emerald-700" : "bg-rose-50 text-rose-700"}`}>{a.status}</span>
               </p>
               <p className="text-xs text-slate-500">
@@ -37,14 +42,40 @@ async function SettingsContent({ searchParams }: PageProps<"/settings">) {
           ))}
           {!accounts?.length && <li className="text-slate-500">No accounts yet.</li>}
         </ul>
-        <p className="mt-4 text-xs text-slate-500">Connect a Google account for each business (Gmail + Calendar):</p>
+        <p className="mt-4 text-xs text-slate-500">Connect each business&apos;s mailbox (mail + calendar):</p>
         <div className="mt-2 flex flex-wrap gap-2">
           {(businesses ?? []).map((b) => (
             <a key={b.id} href={`/api/google/connect?business=${b.slug}`} className="rounded-full bg-sky-600 px-3 py-1 text-sm text-white">
               + Google for {b.name}
             </a>
           ))}
+          {(businesses ?? []).map((b) => (
+            <a key={`ms-${b.id}`} href={`/api/microsoft/connect?business=${b.slug}`} className="rounded-full bg-indigo-600 px-3 py-1 text-sm text-white">
+              + Outlook for {b.name}
+            </a>
+          ))}
         </div>
+        {msUsers.length > 0 && (
+          <form action={addSharedMailbox} className="mt-4 grid gap-2 text-sm">
+            <p className="text-xs text-slate-500">Add an Outlook shared inbox (e.g. contact@) you can open from your own login:</p>
+            <input name="address" type="email" placeholder="contact@prospicience.in" required className={input} />
+            <select name="via" className={input}>
+              {msUsers.map((a) => (
+                <option key={a.id} value={a.id}>
+                  via {a.external_account_id}
+                </option>
+              ))}
+            </select>
+            <select name="business_id" className={input}>
+              {(businesses ?? []).map((b) => (
+                <option key={b.id} value={b.id}>
+                  {b.name}
+                </option>
+              ))}
+            </select>
+            <button className="rounded-full bg-indigo-600 py-2 text-white">Add shared inbox</button>
+          </form>
+        )}
       </section>
 
       <section className="card">

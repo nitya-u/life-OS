@@ -78,3 +78,25 @@ describe("parseMessage", () => {
     expect(p.bodyText).toBe("Sale!");
   });
 });
+
+describe("shared inboxes", () => {
+  it("does not treat mail through our own Google Group as bulk", () => {
+    const msg = {
+      id: "m",
+      threadId: "t",
+      labelIds: ["INBOX"],
+      payload: {
+        mimeType: "text/plain",
+        headers: [
+          { name: "From", value: "Lead <lead@bigco.com>" },
+          { name: "To", value: "contact@sherpa.social" },
+          { name: "List-Id", value: "<contact.sherpa.social>" },
+          { name: "List-Unsubscribe", value: "<https://groups.google.com/...>" },
+        ],
+        body: { data: Buffer.from("We'd like a proposal").toString("base64url") },
+      },
+    };
+    expect(parseMessage(msg, ["sherpa.social"]).isBulk).toBe(false);
+    expect(parseMessage(msg, []).isBulk).toBe(true);
+  });
+});

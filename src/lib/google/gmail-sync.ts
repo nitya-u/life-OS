@@ -1,11 +1,10 @@
 import "server-only";
 import { google, type gmail_v1 } from "googleapis";
 import { adminClient } from "../supabase/admin";
-import { redactSensitive } from "../redact";
-import { indexItem } from "../search-index";
+import { ownDomains, storeConversation } from "../capture/store";
 import { env } from "../env";
 import { clientForAccount, isAuthRevoked } from "./oauth";
-import { parseMessage, type ParsedMessage } from "./gmail-parse";
+import { parseMessage } from "./gmail-parse";
 
 type Account = {
   id: string;
@@ -28,89 +27,11 @@ async function loadAccount(accountId: string): Promise<Account> {
   return data as Account;
 }
 
-async function businessForDomains(emails: string[]): Promise<string | null> {
-  const domains = [...new Set(emails.map((e) => e.split("@")[1]).filter(Boolean))];
-  if (!domains.length) return null;
-  const { data } = await adminClient()
-    .from("businesses")
-    .select("id, domains")
-    .overlaps("domains", domains)
-    .limit(1);
-  return data?.[0]?.id ?? null;
-}
-
 /** Fetches a full thread and stores any messages we haven't seen. Returns the count of new messages. */
-async function syncThread(gmail: gmail_v1.Gmail, account: Account, threadId: string): Promise<number> {
-  const db = adminClient();
+async function syncThread(gmail: gmail_v1.Gmail, account: Account, threadId: string, domains: string[]): Promise<number> {
   const { data: thread } = await gmail.users.threads.get({ userId: "me", id: threadId, format: "full" });
-  const parsed = (thread.messages ?? []).map(parseMessage);
-  if (!parsed.length) return 0;
-
-  const me = new Set([account.external_account_id, ...account.send_as].map((e) => e.toLowerCase()));
-  const isOutbound = (m: ParsedMessage) => !!m.from && me.has(m.from.email);
-  const participants = new Map<string, { name: string | null; email: string }>();
-  for (const m of parsed) for (const a of [m.from, ...m.to, ...m.cc]) if (a && !me.has(a.email)) participants.set(a.email, a);
-
-  const last = parsed[parsed.length - 1];
-  const isBulk = parsed.every((m) => m.isBulk || isOutbound(m)) && parsed.some((m) => m.isBulk);
-  const businessId = (await businessForDomains([...participants.keys()])) ?? account.business_id;
-
-  const { data: threadRow, error: threadErr } = await db
-    .from("threads")
-    .upsert(
-      {
-        source: "gmail",
-        account_id: account.id,
-        external_id: threadId,
-        subject: redactSensitive(parsed[0].subject),
-        business_id: businessId,
-        participants: [...participants.values()],
-        is_bulk: isBulk,
-        last_message_at: last.sentAt.toISOString(),
-      },
-      { onConflict: "source,account_id,external_id" },
-    )
-    .select("id")
-    .single();
-  if (threadErr) throw threadErr;
-
-  const { data: existing } = await db.from("messages").select("external_id").eq("thread_id", threadRow.id);
-  const seen = new Set((existing ?? []).map((r) => r.external_id));
-  const fresh = parsed.filter((m) => !seen.has(m.externalId));
-  if (!fresh.length) return 0;
-
-  const { data: inserted, error } = await db
-    .from("messages")
-    .insert(
-      fresh.map((m) => ({
-        thread_id: threadRow.id,
-        external_id: m.externalId,
-        direction: isOutbound(m) ? "outbound" : "inbound",
-        from_email: m.from?.email ?? null,
-        from_name: m.from?.name ?? null,
-        to_emails: m.to.map((a) => a.email),
-        cc_emails: m.cc.map((a) => a.email),
-        sent_at: m.sentAt.toISOString(),
-        snippet: redactSensitive(m.snippet),
-        body_text: redactSensitive(m.bodyText),
-        labels: m.labels,
-        // Bulk mail is kept for search but never sent to Claude for task extraction.
-        extraction_status: m.isBulk ? "skipped" : "pending",
-      })),
-    )
-    .select("id, sent_at, body_text, from_name, from_email");
-  if (error) throw error;
-
-  for (const row of inserted ?? []) {
-    await indexItem({
-      source: "messages",
-      sourceId: row.id,
-      businessId,
-      occurredAt: row.sent_at,
-      text: `Email: ${parsed[0].subject ?? "(no subject)"}\nFrom: ${row.from_name ?? ""} <${row.from_email ?? ""}>\n\n${row.body_text ?? ""}`,
-    });
-  }
-  return fresh.length;
+  const parsed = (thread.messages ?? []).map((m) => parseMessage(m, domains));
+  return storeConversation(account, "gmail", threadId, parsed, { replaceParticipants: true });
 }
 
 async function listThreadIds(gmail: gmail_v1.Gmail, q: string, max: number): Promise<string[]> {
@@ -187,8 +108,9 @@ export async function syncGmailAccount(accountId: string): Promise<GmailSyncResu
     // Process at most MAX_THREADS_PER_RUN; on overflow, keep the old cursor so the next run continues.
     const batch = threadIds.slice(0, MAX_THREADS_PER_RUN);
     const overflow = threadIds.length > batch.length;
+    const domains = await ownDomains();
     let newMessages = 0;
-    for (const id of batch) newMessages += await syncThread(gmail, account, id);
+    for (const id of batch) newMessages += await syncThread(gmail, account, id, domains);
 
     await db
       .from("connected_accounts")

@@ -16,6 +16,10 @@ export const env = {
   gmailPubsubTopic: () => process.env.GMAIL_PUBSUB_TOPIC || null,
   gmailPushServiceAccount: () => required("GMAIL_PUSH_SERVICE_ACCOUNT"),
   gmailPushAudience: () => required("GMAIL_PUSH_AUDIENCE"),
+  msClientId: () => required("MS_CLIENT_ID"),
+  msClientSecret: () => required("MS_CLIENT_SECRET"),
+  // Directory (tenant) id of the Prospicience Microsoft 365 org, or "organizations".
+  msTenantId: () => process.env.MS_TENANT_ID || "organizations",
   appBaseUrl: () => (process.env.APP_BASE_URL || "http://localhost:3000").replace(/\/$/, ""),
   tokenEncryptionKey: () => required("TOKEN_ENCRYPTION_KEY"),
   cronSecret: () => required("CRON_SECRET"),

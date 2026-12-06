@@ -105,17 +105,23 @@ export function stripQuoted(text: string): string {
 
 const BULK_LABELS = ["CATEGORY_PROMOTIONS", "CATEGORY_SOCIAL", "CATEGORY_FORUMS", "SPAM"];
 
-export function looksBulk(msg: gmail_v1.Schema$Message, from: Address | null): boolean {
+/**
+ * Newsletters and notifications. Mail delivered through one of our own Google Groups or
+ * shared addresses (List-Id on an own domain, e.g. contact@sherpa.social) is real mail, not bulk.
+ */
+export function looksBulk(msg: gmail_v1.Schema$Message, from: Address | null, ownDomains: string[] = []): boolean {
   const labels = msg.labelIds ?? [];
   if (labels.some((l) => BULK_LABELS.includes(l))) return true;
-  if (header(msg, "List-Unsubscribe") || header(msg, "List-Id")) return true;
+  const listId = header(msg, "List-Id")?.toLowerCase() ?? "";
+  const ownList = !!listId && ownDomains.some((d) => listId.includes(d));
+  if (!ownList && (header(msg, "List-Unsubscribe") || listId)) return true;
   const precedence = header(msg, "Precedence")?.toLowerCase();
   if (precedence === "bulk" || precedence === "list" || precedence === "junk") return true;
   if (from && /^(no-?reply|do-?not-?reply|notifications?|mailer-daemon|newsletter)@/i.test(from.email)) return true;
   return false;
 }
 
-export function parseMessage(msg: gmail_v1.Schema$Message): ParsedMessage {
+export function parseMessage(msg: gmail_v1.Schema$Message, ownDomains: string[] = []): ParsedMessage {
   const from = parseAddressList(header(msg, "From"))[0] ?? null;
   const plain = findPart(msg.payload, "text/plain");
   const html = plain ? null : findPart(msg.payload, "text/html");
@@ -137,6 +143,6 @@ export function parseMessage(msg: gmail_v1.Schema$Message): ParsedMessage {
     snippet: msg.snippet ?? null,
     bodyText: stripQuoted(raw).slice(0, 20_000),
     labels: msg.labelIds ?? [],
-    isBulk: looksBulk(msg, from),
+    isBulk: looksBulk(msg, from, ownDomains),
   };
 }
