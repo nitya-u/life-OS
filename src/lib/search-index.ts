@@ -58,8 +58,8 @@ export async function embed(inputs: string[]): Promise<number[][]> {
   return ((await res.json()) as { embeddings: number[][] }).embeddings;
 }
 
-/** Fills in missing embeddings in small batches, for up to about two minutes per run. */
-export async function embedPending(batchSize = 16, budgetMs = 120_000): Promise<number> {
+/** Fills in missing embeddings in small batches (edge functions have a ~2s CPU limit), for up to about two minutes per run. */
+export async function embedPending(batchSize = 4, budgetMs = 120_000): Promise<number> {
   const started = Date.now();
   let total = 0;
   while (Date.now() - started < budgetMs) {
