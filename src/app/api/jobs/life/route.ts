@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { isCronAuthorized } from "@/lib/jobs/auth";
 import { triageTasks, writeBrief } from "@/lib/life/triage";
+import { reconcileOpenTasks } from "@/lib/life/reconcile";
 import { draftWeekPlan, scoreLastWeek, weeklyReviewText } from "@/lib/life/planner";
 import { writeWeeklyReview } from "@/lib/notion/sync";
 import { weekStartIST } from "@/lib/life/format";
@@ -11,6 +12,7 @@ export const maxDuration = 300;
  * Martha's routines, called by Supabase pg_cron (see 20261207100100_life_jobs.sql):
  *   ?job=triage   every 2 hours: classify new tasks, suggest delegation
  *   ?job=morning  07:45 IST: triage, then write the 8 AM brief
+ *   ?job=reconcile  close open tasks that later email already resolved (also runs inside triage)
  *   ?job=weekly   Sunday 18:00 IST: score last week's plan, draft next week
  */
 async function handle(req: Request) {
@@ -18,6 +20,8 @@ async function handle(req: Request) {
   const job = new URL(req.url).searchParams.get("job") ?? "triage";
   const out: Record<string, unknown> = { job };
   try {
+    // Close tasks that later mail already resolved, before sorting what's left.
+    if (job === "triage" || job === "morning" || job === "reconcile") out.reconcile = await reconcileOpenTasks(job === "reconcile" ? 60 : 24);
     if (job === "triage" || job === "morning") out.triage = await triageTasks();
     if (job === "morning") out.brief = !!(await writeBrief());
     if (job === "weekly") {

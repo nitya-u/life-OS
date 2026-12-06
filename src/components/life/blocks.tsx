@@ -5,6 +5,7 @@ import { Bar } from "@/components/ui/Ring";
 import { Empty } from "@/components/ui/Page";
 import { Icon } from "@/components/ui/icons";
 import { OpenMartha } from "@/components/martha/OpenMartha";
+import { TaskChat } from "./TaskChat";
 import type { Quest, TaskItem, WaitingItem } from "@/lib/life/data";
 import { LANE_SHORT, LANES, type Lane } from "@/lib/life/lanes";
 import { fmtTime, fmtDay } from "@/lib/time";
@@ -37,6 +38,7 @@ export function TaskList({ tasks, empty = "Nothing here.", showBusiness = true, 
               {t.income_estimate ? <span className="text-good">{money(t.income_estimate, "INR", true)}</span> : null}
               {t.priority === 1 && <span className="text-bad">Urgent</span>}
             </div>
+            <TaskChat taskId={t.id} className="mt-1.5" />
           </div>
           {plan && (
             <OpenMartha

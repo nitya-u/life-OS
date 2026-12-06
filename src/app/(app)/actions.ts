@@ -28,7 +28,7 @@ export async function dismissTask(id: string) {
 }
 
 export async function completeTask(id: string) {
-  await (await db()).from("tasks").update({ status: "done", completed_at: new Date().toISOString() }).eq("id", id);
+  await (await db()).from("tasks").update({ status: "done", completed_at: new Date().toISOString(), closed_by: "me" }).eq("id", id);
   revalidatePath("/", "layout");
 }
 
@@ -100,4 +100,10 @@ export async function addSharedMailbox(form: FormData) {
     await runSync({ accountIds: [data.id], calendars: false });
   });
   revalidatePath("/settings");
+}
+
+/** Undo a close Martha made from a later email. */
+export async function reopenTask(id: string) {
+  await (await db()).from("tasks").update({ status: "todo", completed_at: null, closed_by: null, closed_reason: null }).eq("id", id);
+  revalidatePath("/", "layout");
 }

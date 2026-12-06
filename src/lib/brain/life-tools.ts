@@ -122,9 +122,24 @@ export const LIFE_TOOLS: Anthropic.Beta.BetaToolUnion[] = [
   },
   {
     name: "complete_task",
-    description: "Mark a task done.",
+    description: "Mark a task done (Nitya did it, or it's already handled).",
     strict: true,
-    input_schema: obj({ task: { ...str, description: "Task id or words from its title" } }),
+    input_schema: obj({ task: { ...str, description: "Task id or words from its title" }, note: { ...nstr, description: "How it got done, e.g. 'paid on 3 Dec', or null" } }),
+  },
+  {
+    name: "not_a_task",
+    description: "Nitya says something isn't really a task. Drop it, and save the general lesson so similar emails don't become tasks again.",
+    strict: true,
+    input_schema: obj({
+      task: { ...str, description: "Task id or words from its title" },
+      lesson: { ...nstr, description: "The general rule to remember, phrased for future emails, e.g. 'Anthropic subscription notices are auto-renewed; not tasks'. Null if it was a one-off." },
+    }),
+  },
+  {
+    name: "reopen_task",
+    description: "Reopen a task that was closed by mistake (e.g. Martha closed it from a later email but it isn't actually done).",
+    strict: true,
+    input_schema: obj({ task: { ...str, description: "Task id" }, lesson: { ...nstr, description: "What to watch for next time, or null" } }),
   },
   {
     name: "quick_note",
@@ -306,8 +321,22 @@ export async function runLifeTool(name: string, input: Input): Promise<string> {
     case "complete_task": {
       const task = await findTask(String(input.task));
       if (!task) return "I couldn't find that task.";
-      await db.from("tasks").update({ status: "done", completed_at: new Date().toISOString() }).eq("id", task.id);
+      await db.from("tasks").update({ status: "done", completed_at: new Date().toISOString(), closed_by: "chat", closed_reason: (input.note as string | null) ?? null }).eq("id", task.id);
       return `Done: ${task.title}.`;
+    }
+    case "not_a_task": {
+      const task = await findTask(String(input.task));
+      if (!task) return "I couldn't find that task.";
+      await db.from("tasks").update({ status: "dropped", closed_by: "chat", closed_reason: "Not a task" }).eq("id", task.id);
+      if (input.lesson) await db.from("martha_notes").insert({ kind: "preference", body: String(input.lesson), example: task.title, source: "taught", confidence: 0.9 });
+      return input.lesson ? `Dropped "${task.title}" and I'll remember: ${input.lesson}` : `Dropped "${task.title}".`;
+    }
+    case "reopen_task": {
+      const task = await findTask(String(input.task));
+      if (!task) return "I couldn't find that task.";
+      await db.from("tasks").update({ status: "todo", completed_at: null, closed_by: null, closed_reason: null }).eq("id", task.id);
+      if (input.lesson) await db.from("martha_notes").insert({ kind: "preference", body: String(input.lesson), example: task.title, source: "taught", confidence: 0.9 });
+      return `Reopened "${task.title}".`;
     }
     case "quick_note": {
       const { error } = await db.from("quick_notes").insert({ body: String(input.body), business_id: await idBySlug("businesses", input.business_slug), source: "chat" });

@@ -24,7 +24,9 @@ Dates: convert relative dates ("tomorrow", "end of week", "Thursday") using the 
 
 Never copy passwords, one-time codes, ID numbers, policy numbers or account numbers into any field. Refer to them generically ("the policy number in the email").
 
-Use updates also when a NEW message changes an open task's deadline or urgency, or clearly shows it is finished (mark completed).
+Use updates also when a NEW message changes an open task's deadline or urgency, or clearly shows it is finished (mark completed). Receipts, "payment received", successful charges and renewal or subscription confirmations are exactly such messages: always check them against the open tasks and mark the matching task completed, even though they create no task themselves.
+
+Lessons: <lessons> holds things Nitya has taught you (e.g. "subscription renewal notices from X aren't tasks", "invoices from Y are auto-paid"). Follow them over the rules above.
 
 Most threads produce zero or one task. Return an empty tasks array when nothing needs doing.`;
 

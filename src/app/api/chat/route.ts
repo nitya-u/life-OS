@@ -36,17 +36,46 @@ Steps (skip what's already in knowledge, save as you go, don't announce step num
 6) Money baseline: fixed household costs and regular personal income: add_recurring.
 Finish with save_compass onboarding_step done, a two-line summary, and offer to draft this week's plan.`,
   teach: `TEACH MODE. Nitya is teaching you how they work: habits, what they really mean when they say certain things (on calls especially), how they like things done, who's good at what. Ask short clarifying questions, then save each lesson with remember. Confirm what you saved in plain words.`,
+  task: `TASK FOCUS. Nitya is talking to you about the one task in <task_in_focus>, from a box right next to it. Act on it directly, then confirm in one short line:
+- "done", "already paid", "handled": complete_task with a note.
+- "not a task", "ignore these", "this is automatic": not_a_task, and phrase a general lesson for similar future emails when there is one.
+- "give it to X", "ask Rahela": delegate_task.
+- "reply", "chase", "tell them…", "pay it", "book it": do what you can toward closing it (draft_message for replies and chasers, search the inbox for the invoice or link, create a calendar slot), then say what's left for Nitya.
+- "you closed this wrongly" / "still open": reopen_task with a lesson.
+- Anything they explain about how they work: also remember it.`,
   recalibrate: `RECALIBRATE MODE. Nitya is explaining a changing scenario (a deal, a crisis, travel, a hire, a slow month). Understand it, then: save it as context with remember (valid_until if temporary), update business priorities/focus with set_business_priority, adjust quests if needed, and offer to redraft the week with that instruction.`,
 };
 
 type Turn = { role: "user" | "assistant"; text: string };
 
+/** The task Nitya is chatting about, with where it came from. */
+async function taskFocus(id: string) {
+  const { data: t } = await adminClient()
+    .from("tasks")
+    .select("id, title, details, status, owner, due_at, source_quote, source_thread_id, businesses(name), assignee:people!tasks_assignee_id_fkey(name), threads:threads!tasks_source_thread_id_fkey(subject, participants, connected_accounts(external_account_id))")
+    .eq("id", id)
+    .maybeSingle();
+  if (!t) return "";
+  const th = t.threads as unknown as { subject: string | null; connected_accounts: { external_account_id: string } | null } | null;
+  return `<task_in_focus id="${t.id}" status="${t.status}" owner="${t.owner}"${t.due_at ? ` due="${t.due_at}"` : ""}>
+${t.title}
+${t.details ?? ""}
+${t.source_quote ? `Quote: "${t.source_quote}"` : ""}
+Business: ${(t.businesses as unknown as { name: string } | null)?.name ?? "none"}${(t.assignee as unknown as { name: string } | null)?.name ? ` · with ${(t.assignee as unknown as { name: string }).name}` : ""}
+${th ? `From email thread "${th.subject ?? ""}" (thread id ${t.source_thread_id}) in ${th.connected_accounts?.external_account_id ?? "?"}` : ""}
+</task_in_focus>`;
+}
+
 export async function POST(req: Request) {
   if (!(await currentOwner())) return NextResponse.json({ error: "unauthorized" }, { status: 401 });
-  const { history, mode, page } = (await req.json()) as { history: Turn[]; mode?: string; page?: string };
+  const { history, mode, page, task } = (await req.json()) as { history: Turn[]; mode?: string; page?: string; task?: string };
   if (!Array.isArray(history) || !history.length) return NextResponse.json({ error: "empty" }, { status: 400 });
 
-  const [{ data: businesses }, knowledge] = await Promise.all([adminClient().from("businesses").select("slug, name").eq("active", true), knowledgeText({ includePeople: true })]);
+  const [{ data: businesses }, knowledge, focus] = await Promise.all([
+    adminClient().from("businesses").select("slug, name").eq("active", true),
+    knowledgeText({ includePeople: true }),
+    task && /^[0-9a-f-]{36}$/.test(task) ? taskFocus(task) : Promise.resolve(""),
+  ]);
   const now = new Intl.DateTimeFormat("en-GB", { timeZone: env.timezone, dateStyle: "full", timeStyle: "short" }).format(new Date());
 
   const messages: Anthropic.Beta.BetaMessageParam[] = history.map((t) => ({ role: t.role, content: t.text }));
@@ -56,10 +85,12 @@ export async function POST(req: Request) {
 <knowledge>
 ${knowledge}
 </knowledge>
+${focus}
 
 ${last.content}`;
 
-  const system = MODES[mode ?? ""] ? `${SYSTEM}\n\n${MODES[mode!]}` : SYSTEM;
+  const m = focus ? "task" : mode;
+  const system = MODES[m ?? ""] ? `${SYSTEM}\n\n${MODES[m!]}` : SYSTEM;
   const tools = ALL_TOOLS;
 
   for (let i = 0; i < 8; i++) {
