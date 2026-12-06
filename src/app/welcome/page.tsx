@@ -4,6 +4,7 @@ import Link from "next/link";
 import { Logo } from "@/components/Logo";
 import { Hero3D } from "@/components/landing/Hero3D";
 import { SignInButton } from "@/components/landing/SignInButton";
+import { FlowDiagram } from "@/components/landing/FlowDiagram";
 import "./landing.css";
 
 // Public landing page. proxy.ts shows it at "/" to signed-out visitors; signed-in visitors get the app.
@@ -26,9 +27,6 @@ export const metadata: Metadata = {
 };
 
 export const viewport: Viewport = { themeColor: "#050505" };
-
-const SOURCES = ["Gmail", "Outlook", "Calendar", "Slack", "ClickUp", "Whoop", "Bank", "Books"];
-const OUTPUTS = ["Today", "Tasks", "Drafts"];
 
 const pill =
   "inline-flex h-12 items-center justify-center gap-2 rounded-full px-6 text-[15px] font-medium transition duration-200 hover:-translate-y-0.5 active:translate-y-0 active:scale-[0.98]";
@@ -79,35 +77,18 @@ export default function Landing() {
         </section>
 
         {/* Flow */}
-        <section id="how" className="relative py-24 min-[1024px]:py-36">
+        <section id="how" className="relative py-24 min-[1024px]:py-32">
           <div className="wrap">
-            <h2 className="max-w-3xl text-[clamp(2rem,5.5vw,3.6rem)] leading-[1.02] font-semibold tracking-[-0.03em]">
-              Every inbox in. <span className="text-white/45">One list out.</span>
-            </h2>
-            <p className="mt-5 max-w-lg text-[17px] leading-relaxed text-white/60">
-              Mail from eight accounts, every calendar, chat, projects, recovery and money arrive on their own. Life OS reads each one, pulls out the asks and ranks them across everything.
-            </p>
-
-            <div className="flow mt-14 grid items-center gap-6 min-[1024px]:mt-20 min-[1024px]:grid-cols-[1fr_auto_auto_auto_1fr] min-[1024px]:gap-0">
-              <ul className="flex flex-wrap justify-center gap-2 min-[1024px]:justify-end" aria-label="Sources">
-                {SOURCES.map((s, i) => (
-                  <li key={s} className="chip-in rounded-full bg-white/[0.06] px-4 py-2 text-sm text-white/80 ring-1 ring-white/10" style={{ "--i": i } as React.CSSProperties}>
-                    {s}
-                  </li>
-                ))}
-              </ul>
-              <div className="connector" aria-hidden="true" />
-              <div className="core mx-auto grid size-28 place-items-center rounded-[28px] bg-gradient-to-b from-[#1c1c1c] to-[#0c0c0c] ring-1 ring-white/15">
-                <Logo size={52} className="text-[#f3efe7]" />
-              </div>
-              <div className="connector" aria-hidden="true" style={{ "--delay": "0.9s" } as React.CSSProperties} />
-              <ul className="flex flex-wrap justify-center gap-2 min-[1024px]:flex-col min-[1024px]:items-start" aria-label="What you get">
-                {OUTPUTS.map((s) => (
-                  <li key={s} className="rounded-full bg-[#ffb35c]/12 px-4 py-2 text-sm font-medium text-[#ffc98a] ring-1 ring-[#ffb35c]/30">
-                    {s}
-                  </li>
-                ))}
-              </ul>
+            <div className="mx-auto max-w-3xl text-center">
+              <h2 className="text-[clamp(2.2rem,6vw,4.2rem)] leading-[1] font-semibold tracking-[-0.035em]">
+                <span className="whitespace-nowrap">Every inbox in.</span> <span className="whitespace-nowrap text-white/45">One list out.</span>
+              </h2>
+              <p className="mx-auto mt-5 max-w-xl text-[17px] leading-relaxed text-white/60">
+                Mail, calendars, chat, projects, recovery, money and renewals all arrive on their own. Life OS reads each one, pulls out what needs me and ranks it across everything.
+              </p>
+            </div>
+            <div className="mt-14 min-[1024px]:mt-20">
+              <FlowDiagram />
             </div>
           </div>
         </section>
@@ -166,63 +147,14 @@ export default function Landing() {
           </div>
         </section>
 
-        {/* Voice */}
-        <section className="relative py-24 min-[1024px]:py-36">
-          <div className="wrap grid items-center gap-14 min-[1024px]:grid-cols-2 min-[1024px]:gap-20">
-            <div className="order-2 grid gap-3 min-[1024px]:order-1">
-              <div className="bubble-in ml-auto max-w-[85%] rounded-3xl rounded-br-md bg-[#f3efe7] px-5 py-3.5 text-[15px] text-black" style={{ "--i": 0 } as React.CSSProperties}>
-                Push my four o&apos;clock to tomorrow and let them know.
-              </div>
-              <div className="bubble-in max-w-[85%] rounded-3xl rounded-bl-md bg-white/[0.07] px-5 py-3.5 text-[15px] text-white/85 ring-1 ring-white/10" style={{ "--i": 1 } as React.CSSProperties}>
-                Moved to Tuesday, 4 pm. Your gym block stays at 7. A note to them is drafted and waiting for your OK.
-              </div>
-              <div className="mt-4 flex items-center gap-4 rounded-full bg-white/[0.05] p-2 pr-6 ring-1 ring-white/10">
-                <span className="grid size-12 shrink-0 place-items-center rounded-full bg-[#ff6b5a]">
-                  <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="black" strokeWidth="2" strokeLinecap="round" aria-hidden="true">
-                    <rect x="9" y="3" width="6" height="12" rx="3" />
-                    <path d="M5 11a7 7 0 0 0 14 0M12 18v3" />
-                  </svg>
-                </span>
-                <div className="wave flex h-8 flex-1 items-center gap-[3px]" aria-hidden="true">
-                  {Array.from({ length: 28 }, (_, i) => (
-                    <span key={i} style={{ "--i": i } as React.CSSProperties} />
-                  ))}
-                </div>
-              </div>
-            </div>
-            <div className="order-1 min-[1024px]:order-2">
-              <h2 className="text-[clamp(2rem,5.5vw,3.6rem)] leading-[1.02] font-semibold tracking-[-0.03em]">
-                Say it. <span className="text-white/45">It&apos;s handled.</span>
-              </h2>
-              <p className="mt-5 max-w-md text-[17px] leading-relaxed text-white/60">
-                Tap to talk or type. Meals, a new task, a rescheduled call, a quick question about last month&apos;s spend. Life OS knows the context and answers in a line.
-              </p>
-            </div>
-          </div>
-        </section>
-
-        {/* Close */}
-        <section className="relative overflow-hidden py-28 min-[1024px]:py-40">
-          <div className="close-glow absolute inset-0 -z-0" aria-hidden="true" />
-          <div className="wrap relative text-center">
-            <Logo size={64} className="mx-auto text-[#f3efe7]" />
-            <h2 className="mx-auto mt-8 max-w-3xl text-[clamp(2.2rem,7vw,5rem)] leading-[1] font-semibold tracking-[-0.035em]">
-              Private <em className="font-serif font-normal text-[#ffc98a] italic">by design.</em>
-            </h2>
-            <p className="mx-auto mt-5 max-w-md text-[17px] leading-relaxed text-white/60">
-              One owner, one sign-in. No passwords or ID numbers are ever stored, only where they&apos;re kept.
-            </p>
-            <div className="mt-9 flex justify-center">
-              <SignInButton className={primary}>Sign in to Life OS</SignInButton>
-            </div>
-          </div>
-        </section>
       </main>
 
       <footer className="border-t border-white/10">
-        <div className="wrap flex flex-col gap-2 py-8 text-sm text-white/45 min-[640px]:flex-row min-[640px]:justify-between">
-          <span>© 2026 Nitya Umat</span>
-          <span>nityaumat.com</span>
+        <div className="wrap flex flex-col gap-6 py-10 min-[640px]:flex-row min-[640px]:items-center min-[640px]:justify-between">
+          <span className="flex items-center gap-2.5 text-sm text-white/50">
+            <Logo size={20} className="text-[#f3efe7]" />© 2026 Nitya Umat
+          </span>
+          <SignInButton className={ghost}>Sign in</SignInButton>
         </div>
       </footer>
     </div>

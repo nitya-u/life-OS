@@ -5,62 +5,132 @@ import { RoomEnvironment } from "three/examples/jsm/environments/RoomEnvironment
 import { RoundedBoxGeometry } from "three/examples/jsm/geometries/RoundedBoxGeometry.js";
 
 /**
- * The landing hero: Nitya's mark as glossy 3D beams that assemble on load, with
- * coloured streams (mail, calendar, health, money) spiralling into its core.
- * Particles move on the GPU, the loop pauses off-screen, and pixel ratio is capped
- * so it stays smooth on a phone.
+ * The landing hero, told in one take: the parts of a busy life float apart, each
+ * with its own backlog. Threads reach out from each one to a single core, they
+ * draw in and settle into one calm orbit, and their backlogs turn into ticks.
+ * Afterwards small pulses keep flowing along the threads into the core.
+ *
+ * Kept light for phones: ~10 sprites, one line mesh, one points mesh, capped
+ * pixel ratio, and the loop pauses off-screen or in a background tab.
  */
 
-// Logo paths in SVG units (see Logo.tsx): an open arch and a U inside it.
-const STROKE = 40;
-const DEPTH = 78;
-const OUTER: [number, number, number, number][] = [
-  [415, 457, 415, 1318],
-  [415, 457, 1339, 457],
-  [1339, 457, 1339, 1318],
+type Item = { label: string; count: string };
+const ITEMS: Item[] = [
+  { label: "Email", count: "43" },
+  { label: "Calendar", count: "6" },
+  { label: "Slack", count: "18" },
+  { label: "ClickUp", count: "27" },
+  { label: "Whoop", count: "1" },
+  { label: "Bank", count: "9" },
+  { label: "Invoices", count: "5" },
+  { label: "Meals", count: "3" },
+  { label: "Workouts", count: "2" },
+  { label: "Renewals", count: "4" },
 ];
-const INNER: [number, number, number, number][] = [
-  [611, 666, 611, 1297],
-  [611, 1297, 1143, 1297],
-  [1143, 666, 1143, 1297],
-];
-const CX = 877;
-const CY = 887;
-const UNIT = 1 / 440;
+const PHONE_ITEMS = ["Email", "Calendar", "Slack", "ClickUp", "Whoop", "Bank", "Invoices", "Meals"];
 
-const STREAM_COLOURS = ["#ffb35c", "#ff6b5a", "#4fd1c5", "#cfe3ff", "#ffffff"];
+const INK = "#f3efe7";
+const WARN = "#ff6b5a";
+const OK = "#4fd1c5";
+const WARM = "#ffb35c";
 
-const VERT = /* glsl */ `
-uniform float uTime;
-uniform float uPixelRatio;
-uniform float uIntro;
-attribute vec4 aSeed;
-attribute vec3 aColor;
-varying vec3 vColor;
-varying float vAlpha;
-void main() {
-  float life = fract(aSeed.w + uTime * aSeed.z);
-  float r = mix(aSeed.y, 0.12, life * life);
-  float ang = aSeed.x + life * 5.4;
-  float lift = (fract(aSeed.w * 7.31) - 0.5) * 1.6 * (1.0 - life);
-  vec3 p = vec3(cos(ang) * r, lift + sin(ang * 3.0 + aSeed.w * 20.0) * 0.06 * r, sin(ang) * r);
-  vec4 mv = modelViewMatrix * vec4(p, 1.0);
-  gl_Position = projectionMatrix * mv;
-  gl_PointSize = mix(5.5, 1.6, life) * uPixelRatio * (7.0 / -mv.z);
-  vColor = aColor;
-  vAlpha = smoothstep(0.0, 0.12, life) * (1.0 - smoothstep(0.82, 1.0, life)) * uIntro;
-}`;
+const clamp01 = (x: number) => Math.max(0, Math.min(1, x));
+const easeInOutCubic = (x: number) => (x < 0.5 ? 4 * x * x * x : 1 - Math.pow(-2 * x + 2, 3) / 2);
+const easeOutBack = (x: number) => 1 + 2.2 * Math.pow(x - 1, 3) + 1.2 * Math.pow(x - 1, 2);
 
-const FRAG = /* glsl */ `
-varying vec3 vColor;
-varying float vAlpha;
-void main() {
-  float d = length(gl_PointCoord - 0.5);
-  float a = smoothstep(0.5, 0.0, d);
-  gl_FragColor = vec4(vColor, a * vAlpha * 0.9);
-}`;
+/** A chip: label plus a backlog badge (before) or a tick (after). Drawn at 2x for crisp text. */
+function chipTexture(label: string, badge: string | null, fontFamily: string) {
+  const scale = 2;
+  const font = `500 ${30 * scale}px ${fontFamily}`;
+  const probe = document.createElement("canvas").getContext("2d")!;
+  probe.font = font;
+  const textW = probe.measureText(label).width;
+  const padX = 26 * scale;
+  const dot = 34 * scale;
+  const h = 72 * scale;
+  const w = Math.ceil(padX + textW + 18 * scale + dot + 20 * scale);
+  const canvas = document.createElement("canvas");
+  canvas.width = w;
+  canvas.height = h;
+  const ctx = canvas.getContext("2d")!;
+  const r = h / 2;
+  ctx.beginPath();
+  ctx.roundRect(2, 2, w - 4, h - 4, r);
+  ctx.fillStyle = "rgba(22,22,22,0.92)";
+  ctx.fill();
+  ctx.lineWidth = 2 * scale;
+  ctx.strokeStyle = badge === null ? "rgba(79,209,197,0.55)" : "rgba(255,255,255,0.16)";
+  ctx.stroke();
+  ctx.font = font;
+  ctx.fillStyle = INK;
+  ctx.textBaseline = "middle";
+  ctx.fillText(label, padX, h / 2 + 1);
+  const cx = w - 20 * scale - dot / 2;
+  const cy = h / 2;
+  ctx.beginPath();
+  ctx.arc(cx, cy, dot / 2, 0, Math.PI * 2);
+  ctx.fillStyle = badge === null ? OK : WARN;
+  ctx.fill();
+  if (badge === null) {
+    ctx.strokeStyle = "#062b27";
+    ctx.lineWidth = 3.5 * scale;
+    ctx.lineCap = "round";
+    ctx.lineJoin = "round";
+    ctx.beginPath();
+    ctx.moveTo(cx - 7 * scale, cy + 0.5 * scale);
+    ctx.lineTo(cx - 2 * scale, cy + 5.5 * scale);
+    ctx.lineTo(cx + 8 * scale, cy - 5.5 * scale);
+    ctx.stroke();
+  } else {
+    ctx.fillStyle = "#1a0703";
+    ctx.font = `700 ${(badge.length > 1 ? 17 : 19) * scale}px ${fontFamily}`;
+    ctx.textAlign = "center";
+    ctx.fillText(badge, cx, cy + 1);
+  }
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = 4;
+  return { tex, aspect: w / h };
+}
 
-const easeOutExpo = (x: number) => (x >= 1 ? 1 : 1 - Math.pow(2, -10 * x));
+/** The core's face: the Life OS mark and "One list". */
+function coreTexture(fontFamily: string) {
+  const s = 512;
+  const canvas = document.createElement("canvas");
+  canvas.width = s;
+  canvas.height = s;
+  const ctx = canvas.getContext("2d")!;
+  ctx.fillStyle = "#f3efe7";
+  ctx.fillRect(0, 0, s, s);
+  // Logo (same geometry as Logo.tsx), centred in the upper part.
+  ctx.save();
+  ctx.translate(s / 2, s * 0.4);
+  const k = 0.17;
+  ctx.scale(k, k);
+  ctx.translate(-877, -887);
+  ctx.strokeStyle = "#111";
+  ctx.lineWidth = 46;
+  ctx.beginPath();
+  ctx.moveTo(415, 1318);
+  ctx.lineTo(415, 457);
+  ctx.lineTo(1339, 457);
+  ctx.lineTo(1339, 1318);
+  ctx.moveTo(611, 666);
+  ctx.lineTo(611, 1297);
+  ctx.lineTo(1143, 1297);
+  ctx.lineTo(1143, 666);
+  ctx.stroke();
+  ctx.restore();
+  ctx.fillStyle = "#111";
+  ctx.font = `600 50px ${fontFamily}`;
+  ctx.textAlign = "center";
+  ctx.textBaseline = "middle";
+  ctx.fillText("One list", s / 2, s * 0.76);
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = 4;
+  return tex;
+}
 
 export default function HeroScene({ onReady }: { onReady?: () => void }) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
@@ -68,242 +138,325 @@ export default function HeroScene({ onReady }: { onReady?: () => void }) {
   useEffect(() => {
     const canvas = canvasRef.current;
     if (!canvas) return;
-    let renderer: THREE.WebGLRenderer;
-    try {
-      renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true, powerPreference: "high-performance" });
-    } catch {
-      return; // No WebGL: the static logo behind the canvas stays.
-    }
+    let disposed = false;
+    let cleanup = () => {};
 
-    const small = window.matchMedia("(max-width: 768px)").matches;
-    const reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-    const pixelRatio = Math.min(window.devicePixelRatio || 1, small ? 1.5 : 2);
-    renderer.setPixelRatio(pixelRatio);
-    renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    renderer.toneMappingExposure = 1.05;
-
-    const scene = new THREE.Scene();
-    const pmrem = new THREE.PMREMGenerator(renderer);
-    const envTexture = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
-    scene.environment = envTexture;
-    pmrem.dispose();
-
-    const camera = new THREE.PerspectiveCamera(32, 1, 0.1, 100);
-    camera.position.set(0, 0, 8);
-
-    const key = new THREE.DirectionalLight("#ffd7a8", 2.2);
-    key.position.set(3, 4, 5);
-    const rim = new THREE.DirectionalLight("#4fd1c5", 3);
-    rim.position.set(-4, -1, -4);
-    scene.add(key, rim);
-
-    // ---- The mark ----
-    const stage = new THREE.Group(); // positioned per layout
-    const mark = new THREE.Group(); // rotated by pointer + idle
-    stage.add(mark);
-    scene.add(stage);
-
-    const outerMat = new THREE.MeshPhysicalMaterial({
-      color: "#f3efe7",
-      roughness: 0.16,
-      metalness: 0.05,
-      clearcoat: 1,
-      clearcoatRoughness: 0.08,
+    // Wait for the page font so chip labels match the page.
+    document.fonts.ready.then(() => {
+      if (disposed) return;
+      cleanup = build(canvas, onReady) ?? (() => {});
     });
-    const innerMat = new THREE.MeshPhysicalMaterial({
-      color: "#ffb35c",
-      emissive: "#ff6a2b",
-      emissiveIntensity: 0.55,
-      roughness: 0.22,
-      metalness: 0.35,
-      clearcoat: 1,
-    });
-
-    type Beam = { mesh: THREE.Mesh; from: THREE.Vector3; fromRot: THREE.Euler; to: THREE.Vector3; delay: number };
-    const beams: Beam[] = [];
-    const geometries: THREE.BufferGeometry[] = [];
-    const addBeams = (segs: typeof OUTER, mat: THREE.Material, baseDelay: number) => {
-      segs.forEach(([x1, y1, x2, y2], i) => {
-        const w = (Math.abs(x2 - x1) + STROKE) * UNIT;
-        const h = (Math.abs(y2 - y1) + STROKE) * UNIT;
-        const geo = new RoundedBoxGeometry(w, h, DEPTH * UNIT, 3, 0.018);
-        geometries.push(geo);
-        const mesh = new THREE.Mesh(geo, mat);
-        const to = new THREE.Vector3(((x1 + x2) / 2 - CX) * UNIT, -((y1 + y2) / 2 - CY) * UNIT, 0);
-        const dir = new THREE.Vector3(Math.random() - 0.5, Math.random() - 0.5, Math.random() * 0.6 + 0.4).normalize();
-        const from = to.clone().addScaledVector(dir, 4 + Math.random() * 2);
-        const fromRot = new THREE.Euler((Math.random() - 0.5) * 3, (Math.random() - 0.5) * 3, (Math.random() - 0.5) * 2);
-        mesh.position.copy(reduceMotion ? to : from);
-        if (!reduceMotion) mesh.rotation.copy(fromRot);
-        mark.add(mesh);
-        beams.push({ mesh, from, fromRot, to, delay: baseDelay + i * 0.12 });
-      });
-    };
-    addBeams(OUTER, outerMat, 0.1);
-    addBeams(INNER, innerMat, 0.55);
-
-    // A soft glow card behind the U.
-    const glowGeo = new THREE.PlaneGeometry(2.2, 2.2);
-    const glowMat = new THREE.ShaderMaterial({
-      transparent: true,
-      depthWrite: false,
-      blending: THREE.AdditiveBlending,
-      uniforms: { uIntro: { value: reduceMotion ? 1 : 0 } },
-      vertexShader: `varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0); }`,
-      fragmentShader: `uniform float uIntro; varying vec2 vUv; void main(){ float d = length(vUv - 0.5); float a = smoothstep(0.5, 0.0, d); gl_FragColor = vec4(1.0, 0.55, 0.25, a * a * 0.55 * uIntro); }`,
-    });
-    const glow = new THREE.Mesh(glowGeo, glowMat);
-    glow.position.set(0, -0.35, -0.4);
-    mark.add(glow);
-
-    // ---- Streams flowing into the core ----
-    const count = small ? 1100 : 2200;
-    const seeds = new Float32Array(count * 4);
-    const colours = new Float32Array(count * 3);
-    const palette = STREAM_COLOURS.map((c) => new THREE.Color(c));
-    for (let i = 0; i < count; i++) {
-      seeds[i * 4] = Math.random() * Math.PI * 2;
-      seeds[i * 4 + 1] = 1.6 + Math.pow(Math.random(), 0.7) * 2.8;
-      seeds[i * 4 + 2] = 0.03 + Math.random() * 0.06;
-      seeds[i * 4 + 3] = Math.random();
-      const c = palette[Math.floor(Math.random() * palette.length)];
-      colours.set([c.r, c.g, c.b], i * 3);
-    }
-    const streamGeo = new THREE.BufferGeometry();
-    streamGeo.setAttribute("position", new THREE.BufferAttribute(new Float32Array(count * 3), 3));
-    streamGeo.setAttribute("aSeed", new THREE.BufferAttribute(seeds, 4));
-    streamGeo.setAttribute("aColor", new THREE.BufferAttribute(colours, 3));
-    const streamMat = new THREE.ShaderMaterial({
-      vertexShader: VERT,
-      fragmentShader: FRAG,
-      transparent: true,
-      depthWrite: false,
-      blending: THREE.AdditiveBlending,
-      uniforms: { uTime: { value: 0 }, uPixelRatio: { value: pixelRatio }, uIntro: { value: reduceMotion ? 1 : 0 } },
-    });
-    const streams = new THREE.Points(streamGeo, streamMat);
-    streams.frustumCulled = false;
-    streams.rotation.x = 0.42;
-    streams.position.set(0, -0.3, -0.6);
-    stage.add(streams);
-
-    let raf = 0;
-    let running = false;
-    let readySent = false;
-    let elapsed = 0;
-
-    // ---- Layout ----
-    const resize = () => {
-      const parent = canvas.parentElement!;
-      const w = parent.clientWidth;
-      const h = parent.clientHeight;
-      renderer.setSize(w, h, false);
-      const aspect = w / h;
-      camera.aspect = aspect;
-      if (aspect >= 1.15) {
-        // Desktop: mark sits right of the headline.
-        camera.position.z = 8;
-        stage.position.set(Math.min(1.9, aspect * 0.95), 0.05, 0);
-        stage.scale.setScalar(1);
-      } else {
-        // Phone / portrait: mark in the upper half, text below.
-        camera.position.z = 8 / Math.max(aspect, 0.5) * 0.62;
-        stage.position.set(0, 0.95 / Math.max(aspect, 0.5) * 0.62, 0);
-        stage.scale.setScalar(0.82);
-      }
-      camera.updateProjectionMatrix();
-      if (reduceMotion && readySent) renderer.render(scene, camera);
-    };
-    const ro = new ResizeObserver(resize);
-    ro.observe(canvas.parentElement!);
-    resize();
-
-    // ---- Input ----
-    const target = { x: 0, y: 0 };
-    const current = { x: 0, y: 0 };
-    const onPointer = (e: PointerEvent) => {
-      target.x = (e.clientX / window.innerWidth) * 2 - 1;
-      target.y = (e.clientY / window.innerHeight) * 2 - 1;
-    };
-    const onTilt = (e: DeviceOrientationEvent) => {
-      if (e.gamma == null || e.beta == null) return;
-      target.x = Math.max(-1, Math.min(1, e.gamma / 30));
-      target.y = Math.max(-1, Math.min(1, (e.beta - 45) / 30));
-    };
-    window.addEventListener("pointermove", onPointer, { passive: true });
-    window.addEventListener("deviceorientation", onTilt, { passive: true });
-
-    // ---- Loop ----
-    const clock = new THREE.Clock();
-
-    const frame = () => {
-      const dt = Math.min(clock.getDelta(), 0.05);
-      elapsed += dt;
-      const t = elapsed;
-
-      for (const b of beams) {
-        const p = reduceMotion ? 1 : easeOutExpo(Math.max(0, Math.min(1, (t - b.delay) / 1.6)));
-        b.mesh.position.lerpVectors(b.from, b.to, p);
-        b.mesh.rotation.set(b.fromRot.x * (1 - p), b.fromRot.y * (1 - p), b.fromRot.z * (1 - p));
-      }
-      const intro = reduceMotion ? 1 : Math.min(1, Math.max(0, (t - 0.9) / 1.4));
-      streamMat.uniforms.uIntro.value = intro;
-      glowMat.uniforms.uIntro.value = intro;
-      streamMat.uniforms.uTime.value = t;
-
-      current.x += (target.x - current.x) * 0.05;
-      current.y += (target.y - current.y) * 0.05;
-      const idle = reduceMotion ? 0 : 1;
-      mark.rotation.y = Math.sin(t * 0.35) * 0.32 * idle + current.x * 0.45;
-      mark.rotation.x = Math.sin(t * 0.27) * 0.06 * idle + current.y * 0.22;
-      mark.position.y = Math.sin(t * 0.9) * 0.05 * idle;
-      streams.rotation.y = current.x * 0.25;
-
-      renderer.render(scene, camera);
-      if (!readySent) {
-        readySent = true;
-        onReady?.();
-      }
-      if (running && !reduceMotion) raf = requestAnimationFrame(frame);
-    };
-
-    const start = () => {
-      if (running) return;
-      running = true;
-      clock.getDelta();
-      raf = requestAnimationFrame(frame);
-    };
-    const stop = () => {
-      running = false;
-      cancelAnimationFrame(raf);
-    };
-
-    let onScreen = true;
-    const io = new IntersectionObserver(([entry]) => {
-      onScreen = entry.isIntersecting;
-      if (onScreen && !document.hidden) start();
-      else stop();
-    });
-    io.observe(canvas);
-    const onVisibility = () => (document.hidden || !onScreen ? stop() : start());
-    document.addEventListener("visibilitychange", onVisibility);
-    start();
-
     return () => {
-      stop();
-      io.disconnect();
-      ro.disconnect();
-      document.removeEventListener("visibilitychange", onVisibility);
-      window.removeEventListener("pointermove", onPointer);
-      window.removeEventListener("deviceorientation", onTilt);
-      geometries.forEach((g) => g.dispose());
-      glowGeo.dispose();
-      streamGeo.dispose();
-      [outerMat, innerMat, glowMat, streamMat].forEach((m) => m.dispose());
-      envTexture.dispose();
-      renderer.dispose();
+      disposed = true;
+      cleanup();
     };
   }, [onReady]);
 
   return <canvas ref={canvasRef} className="block h-full w-full" aria-hidden="true" />;
+}
+
+function build(canvas: HTMLCanvasElement, onReady?: () => void) {
+  let renderer: THREE.WebGLRenderer;
+  try {
+    renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true, powerPreference: "high-performance" });
+  } catch {
+    return; // No WebGL: the hero keeps its text and gradient.
+  }
+  const small = window.matchMedia("(max-width: 768px)").matches;
+  const reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  const pixelRatio = Math.min(window.devicePixelRatio || 1, small ? 1.75 : 2);
+  renderer.setPixelRatio(pixelRatio);
+  renderer.toneMapping = THREE.ACESFilmicToneMapping;
+  const fontFamily = getComputedStyle(document.body).fontFamily || "system-ui, sans-serif";
+
+  const scene = new THREE.Scene();
+  const pmrem = new THREE.PMREMGenerator(renderer);
+  const envTexture = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
+  scene.environment = envTexture;
+  pmrem.dispose();
+
+  const camera = new THREE.PerspectiveCamera(34, 1, 0.1, 100);
+  camera.position.set(0, 0, 9);
+
+  const stage = new THREE.Group();
+  const world = new THREE.Group(); // turned by the pointer
+  stage.add(world);
+  scene.add(stage);
+
+  // ---- Core ----
+  const coreGeo = new RoundedBoxGeometry(1, 1, 1, 5, 0.16);
+  const faceTex = coreTexture(fontFamily);
+  const plain = new THREE.MeshPhysicalMaterial({ color: INK, roughness: 0.25, clearcoat: 1, clearcoatRoughness: 0.1 });
+  const face = new THREE.MeshPhysicalMaterial({ map: faceTex, roughness: 0.3, clearcoat: 1, clearcoatRoughness: 0.12 });
+  // RoundedBoxGeometry groups: +x, -x, +y, -y, +z, -z
+  const core = new THREE.Mesh(coreGeo, [plain, plain, plain, plain, face, plain]);
+  core.scale.setScalar(0.001);
+  world.add(core);
+
+  const haloGeo = new THREE.PlaneGeometry(3.2, 3.2);
+  const haloMat = new THREE.ShaderMaterial({
+    transparent: true,
+    depthWrite: false,
+    blending: THREE.AdditiveBlending,
+    uniforms: { uOn: { value: 0 } },
+    vertexShader: `varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0); }`,
+    fragmentShader: `uniform float uOn; varying vec2 vUv; void main(){ float d = length(vUv-0.5); float a = smoothstep(0.5,0.0,d); gl_FragColor = vec4(1.0,0.62,0.32, a*a*0.35*uOn); }`,
+  });
+  const halo = new THREE.Mesh(haloGeo, haloMat);
+  halo.position.z = -0.8;
+  world.add(halo);
+
+  // ---- Chips ----
+  const items = small ? ITEMS.filter((i) => PHONE_ITEMS.includes(i.label)) : ITEMS;
+  const n = items.length;
+  const chipHeight = small ? 0.3 : 0.26;
+  const rand = (a: number, b: number) => a + Math.random() * (b - a);
+  type Chip = {
+    sprite: THREE.Sprite;
+    before: THREE.Texture;
+    after: THREE.Texture;
+    aspect: number;
+    chaos: THREE.Vector3;
+    drift: THREE.Vector3;
+    angle: number;
+    delay: number;
+    settled: boolean;
+  };
+  const textures: THREE.Texture[] = [];
+  const chips: Chip[] = items.map((item, i) => {
+    const before = chipTexture(item.label, item.count, fontFamily);
+    const after = chipTexture(item.label, null, fontFamily);
+    textures.push(before.tex, after.tex);
+    const mat = new THREE.SpriteMaterial({ map: before.tex, transparent: true, opacity: 0, depthWrite: false });
+    const sprite = new THREE.Sprite(mat);
+    sprite.scale.set(chipHeight * before.aspect, chipHeight, 1);
+    world.add(sprite);
+    // Scatter evenly-ish so chips don't pile up: jittered angular sectors.
+    const a = (i / n) * Math.PI * 2 + rand(-0.25, 0.25);
+    const rx = small ? rand(0.8, 1.6) : rand(1.3, 2.5);
+    const ry = small ? rand(0.5, 1.2) : rand(0.7, 1.8);
+    const chaos = new THREE.Vector3(Math.cos(a) * rx, Math.sin(a) * ry, rand(-1.4, 1.2));
+    return {
+      sprite,
+      before: before.tex,
+      after: after.tex,
+      aspect: before.aspect,
+      chaos,
+      drift: new THREE.Vector3(rand(0, 6.28), rand(0, 6.28), rand(0, 6.28)),
+      angle: (i / n) * Math.PI * 2,
+      delay: i * 0.09,
+      settled: false,
+    };
+  });
+
+  // ---- Threads (one line per chip, core <- chip) and pulses along them ----
+  const linePos = new Float32Array(n * 2 * 3);
+  const lineGeo = new THREE.BufferGeometry();
+  lineGeo.setAttribute("position", new THREE.BufferAttribute(linePos, 3));
+  const lineMat = new THREE.LineBasicMaterial({ color: WARM, transparent: true, opacity: 0.35, depthWrite: false });
+  const lines = new THREE.LineSegments(lineGeo, lineMat);
+  lines.frustumCulled = false;
+  world.add(lines);
+
+  const pulsesPer = 2;
+  const pulsePos = new Float32Array(n * pulsesPer * 3);
+  const pulseGeo = new THREE.BufferGeometry();
+  pulseGeo.setAttribute("position", new THREE.BufferAttribute(pulsePos, 3));
+  const pulseMat = new THREE.PointsMaterial({
+    color: WARM,
+    size: 0.09,
+    transparent: true,
+    opacity: 0,
+    depthWrite: false,
+    blending: THREE.AdditiveBlending,
+    map: (() => {
+      const c = document.createElement("canvas");
+      c.width = c.height = 64;
+      const g = c.getContext("2d")!;
+      const grd = g.createRadialGradient(32, 32, 0, 32, 32, 32);
+      grd.addColorStop(0, "rgba(255,255,255,1)");
+      grd.addColorStop(0.35, "rgba(255,200,140,0.9)");
+      grd.addColorStop(1, "rgba(255,160,80,0)");
+      g.fillStyle = grd;
+      g.fillRect(0, 0, 64, 64);
+      const t = new THREE.CanvasTexture(c);
+      textures.push(t);
+      return t;
+    })(),
+  });
+  const pulses = new THREE.Points(pulseGeo, pulseMat);
+  pulses.frustumCulled = false;
+  world.add(pulses);
+
+  // ---- Layout ----
+  let ring = { rx: 2.5, ry: 1.0 };
+  let raf = 0;
+  let running = false;
+  let firstFrame = true;
+  let elapsed = reduceMotion ? 100 : 0;
+
+  const resize = () => {
+    const parent = canvas.parentElement!;
+    const w = parent.clientWidth;
+    const h = parent.clientHeight;
+    renderer.setSize(w, h, false);
+    const aspect = w / h;
+    camera.aspect = aspect;
+    const tanHalf = Math.tan((camera.fov * Math.PI) / 360);
+    if (aspect >= 1.15) {
+      camera.position.z = 9;
+      const halfW = tanHalf * 9 * aspect;
+      // Sit right of the headline, with room for the widest chip at the ring's edge.
+      stage.position.set(Math.min(halfW - 2.7, 1.8), 0, 0);
+      ring = { rx: 1.9, ry: 1.05 };
+    } else {
+      // Portrait: fit the ring's width, place it in the upper part, headline below.
+      camera.position.z = Math.max(9, 1.8 / Math.max(aspect, 0.4) / tanHalf);
+      const halfH = tanHalf * camera.position.z;
+      stage.position.set(0, halfH * 0.4, 0);
+      ring = { rx: 1.25, ry: 0.9 };
+    }
+    camera.updateProjectionMatrix();
+    if (reduceMotion && !firstFrame) renderer.render(scene, camera);
+  };
+  const ro = new ResizeObserver(resize);
+  ro.observe(canvas.parentElement!);
+  resize();
+
+  // ---- Input ----
+  const target = { x: 0, y: 0 };
+  const current = { x: 0, y: 0 };
+  const onPointer = (e: PointerEvent) => {
+    target.x = (e.clientX / window.innerWidth) * 2 - 1;
+    target.y = (e.clientY / window.innerHeight) * 2 - 1;
+  };
+  const onTilt = (e: DeviceOrientationEvent) => {
+    if (e.gamma == null || e.beta == null) return;
+    target.x = Math.max(-1, Math.min(1, e.gamma / 35));
+    target.y = Math.max(-1, Math.min(1, (e.beta - 45) / 35));
+  };
+  window.addEventListener("pointermove", onPointer, { passive: true });
+  window.addEventListener("deviceorientation", onTilt, { passive: true });
+
+  // ---- Timeline ----
+  // 0.2-1.4 chips appear scattered, each with its backlog
+  // 1.8-3.0 threads reach from each chip to the core, core appears
+  // 3.0-5.0 chips are drawn into one orbit; each backlog becomes a tick on arrival
+  // 5.0+    calm orbit, pulses flow in along the threads
+  const T_APPEAR = 0.2;
+  const T_THREADS = 1.8;
+  const T_GATHER = 3.0;
+  const GATHER_LEN = 1.6;
+  const T_FLOW = 4.6;
+
+  const clock = new THREE.Clock();
+  const tmp = new THREE.Vector3();
+  const orbitPos = new THREE.Vector3();
+  let orbitSpin = 0;
+
+  const frame = () => {
+    const dt = Math.min(clock.getDelta(), 0.05);
+    elapsed += dt;
+    const t = elapsed;
+
+    // Core
+    const coreIn = easeOutBack(clamp01((t - T_THREADS) / 0.9));
+    const breathe = 1 + Math.sin(t * 1.6) * 0.015 * clamp01(t - T_FLOW);
+    core.scale.setScalar(Math.max(0.001, coreIn * 0.82 * breathe));
+    core.rotation.y = Math.sin(t * 0.4) * 0.35;
+    core.rotation.x = Math.sin(t * 0.3) * 0.12;
+    haloMat.uniforms.uOn.value = clamp01((t - T_GATHER) / 1.5);
+
+    if (t > T_FLOW) orbitSpin += dt * 0.09;
+
+    chips.forEach((c, i) => {
+      const mat = c.sprite.material as THREE.SpriteMaterial;
+      mat.opacity = clamp01((t - T_APPEAR - c.delay) / 0.6);
+      // Scattered position with a restless drift.
+      const restless = 1 - clamp01((t - T_GATHER) / 1.2);
+      tmp.set(
+        c.chaos.x + Math.sin(t * 0.7 + c.drift.x) * 0.12 * restless,
+        c.chaos.y + Math.sin(t * 0.9 + c.drift.y) * 0.1 * restless,
+        c.chaos.z + Math.sin(t * 0.5 + c.drift.z) * 0.15 * restless,
+      );
+      // Orbit position: an ellipse around the core, front chips lower and nearer.
+      const a = c.angle + orbitSpin;
+      orbitPos.set(Math.cos(a) * ring.rx, Math.sin(a) * ring.ry, -Math.sin(a) * 0.9);
+      const g = easeInOutCubic(clamp01((t - T_GATHER - c.delay) / GATHER_LEN));
+      c.sprite.position.lerpVectors(tmp, orbitPos, g);
+      if (g > 0.97 && !c.settled) {
+        c.settled = true;
+        mat.map = c.after;
+        mat.needsUpdate = true;
+      }
+      const pop = c.settled ? 1 + 0.12 * Math.max(0, 1 - (t - (T_GATHER + c.delay + GATHER_LEN)) * 3) : 1;
+      c.sprite.scale.set(chipHeight * c.aspect * pop, chipHeight * pop, 1);
+
+      // Thread grows from chip toward the core.
+      const grow = easeInOutCubic(clamp01((t - T_THREADS - c.delay * 0.6) / 0.9));
+      const p = c.sprite.position;
+      linePos.set([p.x, p.y, p.z], i * 6);
+      linePos.set([p.x + (0 - p.x) * grow, p.y + (0 - p.y) * grow, p.z + (0 - p.z) * grow], i * 6 + 3);
+
+      // Pulses travel chip -> core once everything has settled.
+      for (let k = 0; k < pulsesPer; k++) {
+        const u = (t * 0.55 + i * 0.37 + k / pulsesPer) % 1;
+        pulsePos.set([p.x * (1 - u), p.y * (1 - u), p.z * (1 - u)], (i * pulsesPer + k) * 3);
+      }
+    });
+    lineGeo.attributes.position.needsUpdate = true;
+    pulseGeo.attributes.position.needsUpdate = true;
+    lineMat.opacity = 0.32 - 0.12 * clamp01((t - T_FLOW) / 1.5);
+    pulseMat.opacity = clamp01((t - T_FLOW) / 1.2);
+
+    current.x += (target.x - current.x) * 0.05;
+    current.y += (target.y - current.y) * 0.05;
+    world.rotation.y = current.x * 0.35;
+    world.rotation.x = current.y * 0.18;
+
+    renderer.render(scene, camera);
+    if (firstFrame) {
+      firstFrame = false;
+      onReady?.();
+    }
+    if (running && !reduceMotion) raf = requestAnimationFrame(frame);
+  };
+
+  const start = () => {
+    if (running) return;
+    running = true;
+    clock.getDelta();
+    raf = requestAnimationFrame(frame);
+  };
+  const stop = () => {
+    running = false;
+    cancelAnimationFrame(raf);
+  };
+
+  let onScreen = true;
+  const io = new IntersectionObserver(([entry]) => {
+    onScreen = entry.isIntersecting;
+    if (onScreen && !document.hidden) start();
+    else stop();
+  });
+  io.observe(canvas);
+  const onVisibility = () => (document.hidden || !onScreen ? stop() : start());
+  document.addEventListener("visibilitychange", onVisibility);
+  start();
+
+  return () => {
+    stop();
+    io.disconnect();
+    ro.disconnect();
+    document.removeEventListener("visibilitychange", onVisibility);
+    window.removeEventListener("pointermove", onPointer);
+    window.removeEventListener("deviceorientation", onTilt);
+    chips.forEach((c) => c.sprite.material.dispose());
+    textures.forEach((t) => t.dispose());
+    faceTex.dispose();
+    [coreGeo, haloGeo, lineGeo, pulseGeo].forEach((g) => g.dispose());
+    [plain, face, haloMat, lineMat, pulseMat].forEach((m) => m.dispose());
+    envTexture.dispose();
+    renderer.dispose();
+  };
 }
