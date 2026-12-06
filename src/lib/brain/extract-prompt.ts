@@ -14,6 +14,9 @@ What counts as a task:
 What does not:
 - Pleasantries, thanks, FYIs, newsletters, receipts and automated notifications unless they demand an action (e.g. a failed payment, a renewal deadline).
 - Anything already covered by the open tasks listed for this thread. Never duplicate them.
+- An ask that a later outbound message in the thread has already answered or handled. Only create a task from that reply if it promised further action.
+
+Shared inboxes: when the context says the inbox is shared, outbound messages may have been sent by a teammate, not Nitya. A teammate's reply counts as handled. A commitment a teammate made goes to owner "someone_else", not "me".
 
 Delegation: when a task is routine operational work that matches a team member's role or strengths, set owner "delegate" and suggest that person by email. Client relationships, money decisions and anything only Nitya can decide stay with "me". Only suggest people from the list given.
 
@@ -37,6 +40,7 @@ export function renderThreadForExtraction(input: {
   now: Date;
   timezone: string;
   accountEmail: string;
+  sharedInbox?: boolean;
   defaultBusinessSlug: string | null;
   subject: string | null;
   messages: RenderMessage[];
@@ -66,14 +70,15 @@ export function renderThreadForExtraction(input: {
   const open = input.openTasks.length ? input.openTasks.map((t) => `- [${t.status}] ${t.title}`).join("\n") : "(none)";
   const thread = input.messages
     .map((m) => {
-      const who = m.direction === "outbound" ? `Nitya (${m.from_email})` : `${m.from_name ?? ""} <${m.from_email ?? "?"}>`;
+      const sender = input.sharedInbox ? "Nitya or a teammate" : "Nitya";
+      const who = m.direction === "outbound" ? `${sender} (${m.from_email})` : `${m.from_name ?? ""} <${m.from_email ?? "?"}>`;
       return `${m.isNew ? "[NEW] " : ""}${fmt(m.sent_at)} — ${who} → ${m.to_emails.join(", ")}\n${(m.body_text ?? "").slice(0, 6000)}`;
     })
     .join("\n\n---\n\n");
 
   return `<context>
 Now: ${fmt(input.now)} (${input.timezone})
-Inbox this arrived in: ${input.accountEmail}
+Inbox this arrived in: ${input.accountEmail}${input.sharedInbox ? " (shared inbox: Nitya and teammates reply from it)" : ""}
 Default business for this inbox: ${input.defaultBusinessSlug ?? "unknown"}
 
 Businesses:
@@ -89,6 +94,12 @@ ${open}
 <thread subject="${(input.subject ?? "(no subject)").replace(/"/g, "'")}">
 ${thread}
 </thread>`;
+}
+
+/** Company inboxes several people reply from. Outlook shared mailboxes are flagged; Google ones are plain accounts, so go by address. */
+export function isSharedInbox(email: string, mailboxType?: string | null): boolean {
+  if (mailboxType === "shared") return true;
+  return /^(contact|info|hello|team|support|admin|office)@/i.test(email);
 }
 
 /** Turns a YYYY-MM-DD (+ optional HH:MM) in IST into an ISO timestamp. Date-only means end of that day. */

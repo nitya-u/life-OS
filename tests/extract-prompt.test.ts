@@ -36,3 +36,30 @@ describe("renderThreadForExtraction", () => {
     expect(out).toContain("(none yet: do not suggest delegates)");
   });
 });
+
+describe("shared inboxes", () => {
+  it("detects shared inboxes by mailbox type or company address", async () => {
+    const { isSharedInbox } = await import("../src/lib/brain/extract-prompt");
+    expect(isSharedInbox("contact@sherpa.social")).toBe(true);
+    expect(isSharedInbox("Contact@prospicience.in", "shared")).toBe(true);
+    expect(isSharedInbox("nitya@ved.us")).toBe(false);
+  });
+  it("labels outbound mail as possibly from a teammate", () => {
+    const out = renderThreadForExtraction({
+      now: new Date("2026-12-06T07:00:00Z"),
+      timezone: "Asia/Calcutta",
+      accountEmail: "contact@sherpa.social",
+      sharedInbox: true,
+      defaultBusinessSlug: "sherpa",
+      subject: "Hi",
+      businesses: [],
+      people: [],
+      openTasks: [],
+      messages: [
+        { direction: "outbound", from_name: null, from_email: "contact@sherpa.social", to_emails: ["c@acme.com"], sent_at: "2026-12-05T10:00:00Z", body_text: "Done", isNew: true },
+      ],
+    });
+    expect(out).toContain("Nitya or a teammate (contact@sherpa.social)");
+    expect(out).toContain("shared inbox");
+  });
+});

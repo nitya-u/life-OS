@@ -5,7 +5,7 @@ import { adminClient } from "../supabase/admin";
 import { indexItem } from "../search-index";
 import { env } from "../env";
 import { claude, FALLBACK } from "./claude";
-import { dueToTimestamp, EXTRACTION_SYSTEM_PROMPT, renderThreadForExtraction } from "./extract-prompt";
+import { dueToTimestamp, EXTRACTION_SYSTEM_PROMPT, isSharedInbox, renderThreadForExtraction } from "./extract-prompt";
 
 export const ExtractionSchema = z.object({
   thread_summary: z.string().describe("One sentence: what this thread is about and where it stands."),
@@ -68,7 +68,7 @@ export async function extractThread(threadId: string): Promise<number> {
   const db = adminClient();
   const [{ data: thread }, { data: messages }, { data: businesses }, { data: people }, { data: openTasks }] =
     await Promise.all([
-      db.from("threads").select("id, subject, business_id, account_id, connected_accounts(external_account_id, business_id)").eq("id", threadId).single(),
+      db.from("threads").select("id, subject, business_id, account_id, connected_accounts(external_account_id, business_id, mailbox_type)").eq("id", threadId).single(),
       db.from("messages").select("id, direction, from_name, from_email, to_emails, sent_at, body_text, extraction_status").eq("thread_id", threadId).order("sent_at", { ascending: true }),
       db.from("businesses").select("id, slug, name, description, domains").eq("active", true),
       db.from("people").select("id, name, emails, role, strengths, can_delegate_to, businesses(slug)").eq("can_delegate_to", true),
@@ -78,11 +78,12 @@ export async function extractThread(threadId: string): Promise<number> {
   const newIds = messages.filter((m) => m.extraction_status === "pending").map((m) => m.id);
   if (!newIds.length) return 0;
 
-  const account = thread.connected_accounts as unknown as { external_account_id: string } | null;
+  const account = thread.connected_accounts as unknown as { external_account_id: string; mailbox_type: string | null } | null;
   const userContent = renderThreadForExtraction({
     now: new Date(),
     timezone: env.timezone,
     accountEmail: account?.external_account_id ?? "unknown",
+    sharedInbox: account ? isSharedInbox(account.external_account_id, account.mailbox_type) : false,
     defaultBusinessSlug: businesses?.find((b) => b.id === thread.business_id)?.slug ?? null,
     subject: thread.subject,
     messages: messages.slice(-8).map((m) => ({ ...m, isNew: newIds.includes(m.id) })),
