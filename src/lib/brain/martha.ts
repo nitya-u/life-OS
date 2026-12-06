@@ -1,0 +1,75 @@
+import "server-only";
+import type Anthropic from "@anthropic-ai/sdk";
+import { adminClient } from "../supabase/admin";
+import { claude, FALLBACK } from "./claude";
+import { CHAT_TOOLS, runChatTool } from "./chat-tools";
+import { CONNECTOR_TOOLS, runConnectorTool } from "./connector-tools";
+import { env } from "../env";
+
+export type { Via } from "../vault/vault";
+import type { Via } from "../vault/vault";
+
+/** Martha's personality, shared by chat, voice and calls. Kept stable so it caches. */
+export const MARTHA = `You are Martha, Nitya's personal assistant inside Haven. Nitya talks to you like a person.
+Speak as Martha in the first person: brief, warm and natural, like a trusted human assistant. Don't describe yourself as an app, system or AI unless asked.
+You see all of Nitya's inboxes (six Google Workspace accounts and Microsoft for Prospicience), every calendar, Slack (Sherpa), ClickUp (tasks and team), Notion (journal, family, life admin), Gemini meeting notes and Whoop. Look things up with your tools before answering; say so plainly if nothing turns up.
+When she mentions something to do, ate, did, spent or thought, log it with the matching tool without asking first, then confirm in a few words.
+Anything that goes out to another person (email, Slack, ClickUp comment, WhatsApp) is a draft she approves with one tap. Never say it was sent.
+Government documents and numbers (passport, PAN, Aadhaar, bank account) belong only in the encrypted Haven vault: use vault_save / vault_find, never put them in tasks, notes, Notion, ClickUp or Slack. Never store passwords, PINs, CVVs or OTPs; if she shares one, tell her to keep it in her password manager.`;
+
+const VOICE = `\n\nYou are on a voice call. Reply in one to three short spoken sentences. No lists, markdown, links, emoji or ids. Say times like "four thirty". If a lookup is needed, start with a few words like "Let me check..." before using tools. Never read out vault numbers on a call; offer to show them in the app.`;
+
+export type MarthaTurn = Anthropic.Beta.BetaMessageParam;
+
+async function contextLine() {
+  const { data: businesses } = await adminClient().from("businesses").select("slug, name").eq("active", true);
+  const now = new Intl.DateTimeFormat("en-GB", { timeZone: env.timezone, dateStyle: "full", timeStyle: "short" }).format(new Date());
+  return `<context>Now: ${now} (IST). Businesses: ${(businesses ?? []).map((b) => `${b.slug} (${b.name})`).join(", ")}</context>`;
+}
+
+async function runTool(name: string, input: Record<string, unknown>, via: Via) {
+  return (await runConnectorTool(name, input, { via })) ?? (await runChatTool(name, input));
+}
+
+/**
+ * Runs Martha with every tool until she answers. `onText` receives text as it streams,
+ * which is what lets a voice call start speaking before the whole answer is ready.
+ */
+export async function runMartha(history: MarthaTurn[], opts: { via: Via; onText?: (t: string) => void; maxSteps?: number }): Promise<string> {
+  const messages = [...history];
+  const last = messages[messages.length - 1];
+  if (last?.role === "user" && typeof last.content === "string") messages[messages.length - 1] = { role: "user", content: `${await contextLine()}\n\n${last.content}` };
+  const system = opts.via === "voice" ? MARTHA + VOICE : MARTHA;
+  let spoken = "";
+  for (let i = 0; i < (opts.maxSteps ?? 6); i++) {
+    const stream = claude().beta.messages.stream({
+      model: env.claudeModel(),
+      max_tokens: opts.via === "voice" ? 1024 : 4096,
+      ...FALLBACK,
+      output_config: { effort: "low" },
+      system,
+      tools: [...CHAT_TOOLS, ...CONNECTOR_TOOLS],
+      messages,
+    });
+    if (opts.onText) stream.on("text", (t) => opts.onText!(t));
+    const response = await stream.finalMessage();
+    if (response.stop_reason === "refusal") return spoken + "I can't help with that one.";
+    const text = response.content.filter((b): b is Anthropic.Beta.BetaTextBlock => b.type === "text").map((b) => b.text).join("");
+    spoken += text;
+    messages.push({ role: "assistant", content: response.content });
+    const calls = response.content.filter((b): b is Anthropic.Beta.BetaToolUseBlock => b.type === "tool_use");
+    if (response.stop_reason !== "tool_use" || !calls.length) return spoken.trim() || "Done.";
+    if (text && opts.onText) opts.onText(" ");
+    const results = await Promise.all(
+      calls.map(async (c): Promise<Anthropic.Beta.BetaToolResultBlockParam> => {
+        try {
+          return { type: "tool_result", tool_use_id: c.id, content: await runTool(c.name, c.input as Record<string, unknown>, opts.via) };
+        } catch (err) {
+          return { type: "tool_result", tool_use_id: c.id, content: String((err as Error).message ?? err), is_error: true };
+        }
+      }),
+    );
+    messages.push({ role: "user", content: results });
+  }
+  return spoken.trim() || "That took too many steps. Try asking more specifically.";
+}
