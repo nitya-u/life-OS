@@ -1,19 +1,10 @@
-import { NextResponse } from "next/server";
 import { serverClient } from "@/lib/supabase/server";
-import { adminClient } from "@/lib/supabase/admin";
-import { env } from "@/lib/env";
+import { finishSignIn } from "../finish";
 
-// Magic-link landing. Only OWNER_EMAIL gets in; on first sign-in they're recorded as the owner.
+// PKCE magic-link landing (?code=). Needs the code verifier cookie from the browser that asked for the link.
 export async function GET(req: Request) {
-  const url = new URL(req.url);
-  const code = url.searchParams.get("code");
+  const code = new URL(req.url).searchParams.get("code");
   const supabase = await serverClient();
-  if (code) await supabase.auth.exchangeCodeForSession(code);
-  const { data } = await supabase.auth.getUser();
-  if (!data.user || data.user.email?.toLowerCase() !== env.ownerEmail()) {
-    await supabase.auth.signOut();
-    return NextResponse.redirect(new URL("/login?error=not-allowed", req.url));
-  }
-  await adminClient().from("app_owner").upsert({ user_id: data.user.id });
-  return NextResponse.redirect(new URL("/", req.url));
+  const { error } = code ? await supabase.auth.exchangeCodeForSession(code) : { error: { message: "no code" } };
+  return finishSignIn(req, supabase, error?.message ?? null);
 }

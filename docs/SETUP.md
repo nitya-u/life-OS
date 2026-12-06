@@ -8,7 +8,8 @@ Everything here uses free tiers except the Claude API (pay per use).
 3. Apply the schema: `supabase link --project-ref <ref>` then `supabase db push` (runs `supabase/migrations`).
    The scheduler migration needs two Vault secrets first: `app_base_url` and `cron_secret` (see the comment at the top of the file).
 4. Deploy the embedding function: `supabase functions deploy embed`.
-5. Authentication → URL configuration: add `https://<your-vercel-domain>/auth/callback` as a redirect URL.
+5. Authentication → URL configuration: Site URL `https://www.nityaumat.com`; redirect URLs `https://www.nityaumat.com/auth/callback` and `https://www.nityaumat.com/auth/confirm`.
+6. Authentication → Emails → **Magic Link** template: make the link `{{ .SiteURL }}/auth/confirm?token_hash={{ .TokenHash }}&type=email`. This lets the link work from any device or mail app (the default link only works in the same browser that asked for it).
 
 ## 2. Google Cloud (one project covers every Google account)
 Everything is set up once, up front, so later features (Drive pick-up, editing Sheets/Docs, contacts, tasks) never need another round.
