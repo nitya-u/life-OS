@@ -43,7 +43,7 @@ function LoginForm() {
   return (
     <main className="mx-auto flex min-h-dvh max-w-sm flex-col justify-center gap-4 p-6">
       <Logo size={56} />
-      <h1 className="text-2xl font-semibold">Life OS</h1>
+      <h1 className="text-2xl font-semibold">Martha</h1>
       {sent ? (
         <p className="text-sm text-slate-600">Check your email for a sign-in link.</p>
       ) : (

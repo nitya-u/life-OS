@@ -2,8 +2,8 @@ import type { MetadataRoute } from "next";
 
 export default function manifest(): MetadataRoute.Manifest {
   return {
-    name: "Life OS",
-    short_name: "Life OS",
+    name: "Martha",
+    short_name: "Martha",
     description: "Nitya's personal operating system",
     start_url: "/",
     display: "standalone",

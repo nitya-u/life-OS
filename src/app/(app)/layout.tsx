@@ -9,7 +9,7 @@ export default function AppLayout({ children }: LayoutProps<"/">) {
       <header className="flex items-center justify-between px-4 pt-4">
         <span className="flex items-center gap-2 text-sm font-semibold tracking-wide text-slate-500">
           <Logo size={18} className="text-slate-900 dark:text-slate-100" />
-          LIFE OS
+          MARTHA
         </span>
         <Link href="/settings" className="text-sm text-slate-500">
           Settings
