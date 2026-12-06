@@ -1,0 +1,19 @@
+import { NextResponse } from "next/server";
+import { firstDelivery, hmacHex, safeEqual } from "@/lib/connectors/store";
+import { pullTask, webhookSecret } from "@/lib/clickup/sync";
+
+export const maxDuration = 60;
+
+/** ClickUp task events for "Nitya's Tasks". Signed with the webhook's secret (X-Signature, hex HMAC-SHA256). */
+export async function POST(req: Request) {
+  const raw = await req.text();
+  const secret = await webhookSecret();
+  const sig = req.headers.get("x-signature") ?? "";
+  if (!secret || !safeEqual(sig, hmacHex(secret, raw))) return NextResponse.json({ error: "bad signature" }, { status: 401 });
+
+  const body = JSON.parse(raw) as { event: string; task_id?: string; history_items?: { id: string }[]; webhook_id: string };
+  const eventId = `${body.webhook_id}:${body.event}:${body.task_id}:${body.history_items?.map((h) => h.id).join(",") ?? Date.now()}`;
+  if (!(await firstDelivery("clickup", eventId))) return NextResponse.json({ ok: true, duplicate: true });
+  if (body.task_id) await pullTask(body.task_id, body.event === "taskDeleted");
+  return NextResponse.json({ ok: true });
+}

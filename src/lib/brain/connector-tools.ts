@@ -1,0 +1,267 @@
+import "server-only";
+import type Anthropic from "@anthropic-ai/sdk";
+import { adminClient } from "../supabase/admin";
+import { env } from "../env";
+import { searchEverything } from "../search-index";
+import { assignTask } from "../clickup/sync";
+import { listVault, revealVaultItem, saveVaultItem, VAULT_KINDS, type Via, type VaultKind } from "../vault/vault";
+
+/**
+ * Tools that reach across every connected account: all inboxes, all calendars, meeting notes,
+ * ClickUp delegation, approve-first messages, Whoop and the vault. Shared by Haven chat,
+ * voice calls and the Claude app connector (MCP).
+ */
+
+const str = { type: "string" } as const;
+const nstr = { type: ["string", "null"] } as const;
+const nint = { type: ["integer", "null"] } as const;
+function obj(properties: Record<string, unknown>) {
+  return { type: "object" as const, properties, required: Object.keys(properties), additionalProperties: false };
+}
+
+export const CONNECTOR_TOOLS: Anthropic.Beta.BetaToolUnion[] = [
+  {
+    name: "search_inbox",
+    description: "Search email across ALL of Nitya's inboxes (every Google and Outlook account, shared contact@ inboxes too), plus Slack and meeting notes. Returns threads with the account each arrived on.",
+    strict: true,
+    input_schema: obj({ query: str, account_email: { ...nstr, description: "Limit to one mailbox, or null for all" }, days: { ...nint, description: "Only the last N days, or null" } }),
+  },
+  {
+    name: "read_thread",
+    description: "Read a full conversation (email thread, Slack thread or meeting notes) by thread id from search_inbox.",
+    strict: true,
+    input_schema: obj({ thread_id: str }),
+  },
+  {
+    name: "calendar",
+    description: "Events across ALL of Nitya's calendars (every account) between two dates, inclusive, in IST.",
+    strict: true,
+    input_schema: obj({ from_date: { ...str, description: "YYYY-MM-DD" }, to_date: { ...str, description: "YYYY-MM-DD" } }),
+  },
+  {
+    name: "meeting_notes",
+    description: "Gemini meeting notes. With a query, finds notes that match; without, lists the most recent. Set include_text to get the full notes.",
+    strict: true,
+    input_schema: obj({ query: nstr, include_text: { type: "boolean" } }),
+  },
+  {
+    name: "find_person",
+    description: "Look up a client, team member or personal contact by name or email (from ClickUp's Team Directory and Clients, email history and Notion).",
+    strict: true,
+    input_schema: obj({ name_or_email: str }),
+  },
+  {
+    name: "delegate_task",
+    description: "Assign one of Nitya's tasks to a team member in ClickUp (Nitya's Tasks list). Use find_person first if unsure who.",
+    strict: true,
+    input_schema: obj({ task_id: str, person_name: str }),
+  },
+  {
+    name: "draft_message",
+    description: "Draft a message for Nitya to approve with one tap before it goes out: a Slack DM/channel message as Nitya, an email reply from the account the thread arrived on, a ClickUp comment, or a WhatsApp message (opens WhatsApp with the text filled in). Never claims it was sent.",
+    strict: true,
+    input_schema: obj({
+      channel: { type: "string", enum: ["slack", "email", "clickup_comment", "whatsapp_link"] },
+      to: { ...str, description: "Person or channel name, email address, ClickUp task id, or phone number with country code" },
+      body: str,
+      thread_id: { ...nstr, description: "Haven thread id when replying to an email or Slack thread" },
+    }),
+  },
+  {
+    name: "health_today",
+    description: "Nitya's latest Whoop recovery, sleep, strain and recent workouts.",
+    strict: true,
+    input_schema: obj({ days: { ...nint, description: "How many days back, default 7" } }),
+  },
+  {
+    name: "vault_find",
+    description: "Find personal documents in Nitya's private vault (passport, PAN, Aadhaar, bank accounts, insurance...). Set reveal to true only when she asks for the actual number.",
+    strict: true,
+    input_schema: obj({ query: nstr, reveal_id: { ...nstr, description: "Item id to reveal the number for, or null" } }),
+  },
+  {
+    name: "vault_save",
+    description: "Save a personal document number or details to the encrypted vault when Nitya shares one (passport, PAN, Aadhaar, bank account, licence, policy...). Never passwords, PINs, CVVs or one-time codes.",
+    strict: true,
+    input_schema: obj({
+      kind: { type: "string", enum: [...VAULT_KINDS] },
+      title: str,
+      holder: nstr,
+      number: nstr,
+      details: nstr,
+      expires_on: { ...nstr, description: "YYYY-MM-DD or null" },
+    }),
+  },
+];
+
+const CONNECTOR_TOOL_NAMES = new Set(CONNECTOR_TOOLS.map((t) => ("name" in t ? t.name : "")));
+export const isConnectorTool = (name: string) => CONNECTOR_TOOL_NAMES.has(name);
+
+type Input = Record<string, unknown>;
+const clean = (s: string) => s.replace(/[%,()]/g, " ").trim();
+
+function istRange(from: string, to: string) {
+  return { lo: new Date(`${from}T00:00:00+05:30`).toISOString(), hi: new Date(`${to}T23:59:59+05:30`).toISOString() };
+}
+
+/** Runs a connector tool. Returns null when the name isn't one of these tools. */
+export async function runConnectorTool(name: string, input: Input, ctx: { via: Via } = { via: "chat" }): Promise<string | null> {
+  if (!isConnectorTool(name)) return null;
+  const db = adminClient();
+  switch (name) {
+    case "search_inbox": {
+      const q = clean(String(input.query ?? ""));
+      const since = input.days ? new Date(Date.now() - Number(input.days) * 86400_000).toISOString() : null;
+      let accountId: string | null = null;
+      if (input.account_email) {
+        const { data } = await db.from("connected_accounts").select("id").ilike("external_account_id", String(input.account_email)).maybeSingle();
+        accountId = data?.id ?? null;
+      }
+      const hits = q ? await searchEverything(q, { limit: 12 }) : [];
+      const msgIds = hits.filter((h) => h.source_table === "messages").map((h) => h.source_id);
+      const { data: viaSearch } = msgIds.length ? await db.from("messages").select("thread_id").in("id", msgIds) : { data: [] };
+      let tq = db
+        .from("threads")
+        .select("id, source, subject, summary, status, last_message_at, participants, connected_accounts(external_account_id), businesses(name)")
+        .order("last_message_at", { ascending: false })
+        .limit(15);
+      const ids = [...new Set((viaSearch ?? []).map((m) => m.thread_id))];
+      if (q) tq = ids.length ? tq.or(`id.in.(${ids.join(",")}),subject.ilike.%${q}%`) : tq.ilike("subject", `%${q}%`);
+      if (accountId) tq = tq.eq("account_id", accountId);
+      if (since) tq = tq.gte("last_message_at", since);
+      const { data } = await tq;
+      return JSON.stringify(
+        (data ?? []).map((t) => ({
+          thread_id: t.id,
+          source: t.source,
+          account: (t.connected_accounts as unknown as { external_account_id: string } | null)?.external_account_id,
+          business: (t.businesses as unknown as { name: string } | null)?.name,
+          subject: t.subject,
+          summary: t.summary,
+          status: t.status,
+          last: t.last_message_at,
+          with: ((t.participants as { name: string | null; email: string }[]) ?? []).slice(0, 4).map((p) => p.name ?? p.email),
+        })),
+      );
+    }
+    case "read_thread": {
+      const id = String(input.thread_id);
+      const [{ data: t }, { data: msgs }] = await Promise.all([
+        db.from("threads").select("id, source, subject, summary, connected_accounts(external_account_id)").eq("id", id).maybeSingle(),
+        db.from("messages").select("direction, from_name, from_email, to_emails, sent_at, body_text").eq("thread_id", id).order("sent_at").limit(40),
+      ]);
+      if (!t) return "No such thread.";
+      return JSON.stringify({
+        subject: t.subject,
+        source: t.source,
+        account: (t.connected_accounts as unknown as { external_account_id: string } | null)?.external_account_id,
+        messages: (msgs ?? []).map((m) => ({ from: m.from_name ?? m.from_email, direction: m.direction, at: m.sent_at, text: (m.body_text ?? "").slice(0, 4000) })),
+      });
+    }
+    case "calendar": {
+      const { lo, hi } = istRange(String(input.from_date), String(input.to_date));
+      const { data } = await db
+        .from("calendar_events")
+        .select("title, starts_at, ends_at, all_day, location, kind, status, attendees, calendars(summary, connected_accounts(external_account_id))")
+        .lte("starts_at", hi)
+        .gte("ends_at", lo)
+        .neq("status", "cancelled")
+        .order("starts_at")
+        .limit(100);
+      const fmt = (s: string | null) => (s ? new Intl.DateTimeFormat("en-GB", { timeZone: env.timezone, weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }).format(new Date(s)) : null);
+      return JSON.stringify(
+        (data ?? []).map((e) => {
+          const cal = e.calendars as unknown as { summary: string | null; connected_accounts: { external_account_id: string } | null } | null;
+          return { title: e.title, start: fmt(e.starts_at), end: fmt(e.ends_at), all_day: e.all_day, kind: e.kind, where: e.location, calendar: cal?.summary, account: cal?.connected_accounts?.external_account_id, attendees: ((e.attendees as { email?: string }[]) ?? []).length };
+        }),
+      );
+    }
+    case "meeting_notes": {
+      let q = db.from("meeting_notes").select("id, title, meeting_at, doc_url, thread_id, body_text, businesses(name)").order("meeting_at", { ascending: false }).limit(input.query ? 5 : 10);
+      if (input.query) q = q.or(`title.ilike.%${clean(String(input.query))}%,body_text.ilike.%${clean(String(input.query))}%`);
+      const { data } = await q;
+      return JSON.stringify(
+        (data ?? []).map((n) => ({ title: n.title, when: n.meeting_at, business: (n.businesses as unknown as { name: string } | null)?.name, link: n.doc_url, thread_id: n.thread_id, notes: input.include_text ? (n.body_text ?? "").slice(0, 8000) : (n.body_text ?? "").slice(0, 300) })),
+      );
+    }
+    case "find_person": {
+      const q = clean(String(input.name_or_email));
+      const { data } = await db
+        .from("people")
+        .select("id, name, emails, role, is_team, can_delegate_to, clickup_user_id, slack_user_id, businesses(name)")
+        .or(`name.ilike.%${q}%,emails.cs.{${q.toLowerCase()}}`)
+        .limit(8);
+      return JSON.stringify((data ?? []).map((p) => ({ ...p, businesses: undefined, business: (p.businesses as unknown as { name: string } | null)?.name })));
+    }
+    case "delegate_task": {
+      const q = clean(String(input.person_name));
+      const { data: people } = await db.from("people").select("id, name, clickup_user_id").ilike("name", `%${q}%`).not("clickup_user_id", "is", null).limit(3);
+      if (!people?.length) return `I couldn't find ${input.person_name} in ClickUp's team directory.`;
+      if (people.length > 1) return `More than one match: ${people.map((p) => p.name).join(", ")}. Which one?`;
+      await assignTask(String(input.task_id), people[0].clickup_user_id!);
+      return `Assigned to ${people[0].name} in ClickUp.`;
+    }
+    case "draft_message": {
+      const channel = String(input.channel);
+      let target = String(input.to);
+      let accountId: string | null = null;
+      let threadRef: string | null = null;
+      if (input.thread_id) {
+        const { data: t } = await db.from("threads").select("account_id, external_id").eq("id", String(input.thread_id)).maybeSingle();
+        accountId = t?.account_id ?? null;
+        threadRef = t?.external_id ?? null;
+      }
+      if (channel === "slack") {
+        const { data: p } = await db.from("people").select("slack_user_id, name").ilike("name", `%${clean(target)}%`).not("slack_user_id", "is", null).limit(1).maybeSingle();
+        if (p?.slack_user_id) target = p.slack_user_id;
+        if (!accountId) accountId = (await db.from("connected_accounts").select("id").eq("provider", "slack").eq("status", "active").limit(1).maybeSingle()).data?.id ?? null;
+      }
+      const { data, error } = await db
+        .from("outbound_messages")
+        .insert({ channel, account_id: accountId, to_label: String(input.to), target, thread_ref: threadRef, body: String(input.body) })
+        .select("id")
+        .single();
+      if (error) throw error;
+      return `Drafted for Nitya's approval (not sent). Approve in Haven: ${env.appBaseUrl()}/?approve=${data.id}`;
+    }
+    case "health_today": {
+      const days = Number(input.days ?? 7) || 7;
+      const since = new Date(Date.now() - days * 86400_000).toISOString().slice(0, 10);
+      const [{ data: daily }, { data: workouts }] = await Promise.all([
+        db.from("health_daily").select("day, recovery_pct, hrv_ms, resting_hr, sleep_hours, sleep_performance_pct, day_strain").gte("day", since).order("day", { ascending: false }),
+        db.from("workouts").select("started_at, kind, sport, duration_min, strain, avg_hr, calories, source").gte("started_at", since).order("started_at", { ascending: false }).limit(20),
+      ]);
+      return JSON.stringify({ daily: daily ?? [], workouts: workouts ?? [] });
+    }
+    case "vault_find": {
+      if (input.reveal_id) {
+        try {
+          return JSON.stringify(await revealVaultItem(String(input.reveal_id), ctx.via));
+        } catch (e) {
+          return String((e as Error).message);
+        }
+      }
+      return JSON.stringify(await listVault((input.query as string | null) ?? undefined));
+    }
+    case "vault_save": {
+      if (ctx.via === "mcp") return "Saving to the vault only works inside Haven.";
+      try {
+        const saved = await saveVaultItem(
+          {
+            kind: input.kind as VaultKind,
+            title: String(input.title),
+            holder: (input.holder as string | null) ?? null,
+            number: (input.number as string | null) ?? null,
+            details: (input.details as string | null) ?? null,
+            expires_on: (input.expires_on as string | null) ?? null,
+          },
+          ctx.via,
+        );
+        return `Saved "${saved.title}" to the vault${saved.number_hint ? ` (ending ${saved.number_hint})` : ""}${saved.expires_on ? `; I'll remind you before ${saved.expires_on}` : ""}.`;
+      } catch (e) {
+        return String((e as Error).message);
+      }
+    }
+  }
+  return null;
+}
