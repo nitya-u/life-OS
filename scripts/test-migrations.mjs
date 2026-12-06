@@ -13,7 +13,7 @@ const db = new PGlite({ extensions: { vector, pg_trgm } });
 
 await db.exec(`
   create schema extensions; create schema auth; create schema storage;
-  create role authenticated; create role anon;
+  create role authenticated; create role anon; create role service_role;
   create table auth.users (id uuid primary key);
   create function auth.uid() returns uuid language sql as
     $$ select nullif(current_setting('request.jwt.uid', true), '')::uuid $$;
