@@ -1,17 +1,146 @@
 @import "tailwindcss";
 
+/* Haven's look: quiet like Notion Calendar (neutral greys, hairline borders, small
+   colour dots), with Whoop-style energy for the few numbers that matter (big
+   figures, a lit recovery ring). Dark by default; light follows the same tokens. */
+@custom-variant dark (&:where(.dark, .dark *));
+
 @theme inline {
   --font-sans: var(--font-geist-sans);
+  --color-bg: var(--bg);
+  --color-surface: var(--surface);
+  --color-raised: var(--raised);
+  --color-hover: var(--hover);
+  --color-line: var(--line);
+  --color-ink: var(--ink);
+  --color-muted: var(--muted);
+  --color-faint: var(--faint);
+  --color-accent: var(--accent);
+  --color-team: var(--team);
+  --color-goal: var(--goal);
+  --color-fitness: var(--fitness);
+  --color-family: var(--family);
+  --color-admin: var(--admin);
+  --color-good: var(--good);
+  --color-warn: var(--warn);
+  --color-bad: var(--bad);
 }
 
+:root {
+  --bg: #ffffff;
+  --surface: #f7f7f5;
+  --raised: #ffffff;
+  --hover: #efefed;
+  --line: #e9e9e7;
+  --ink: #2f2e2a;
+  --muted: #73726e;
+  --faint: #a3a29e;
+  --accent: #2f7de1;
+  --team: #3b82d6;
+  --goal: #c98a1b;
+  --fitness: #2f9e62;
+  --family: #c8566c;
+  --admin: #8b8a86;
+  --good: #14a85a;
+  --warn: #d29b06;
+  --bad: #dc3d3d;
+  color-scheme: light;
+}
+
+.dark {
+  --bg: #191919;
+  --surface: #202020;
+  --raised: #252525;
+  --hover: #2c2c2c;
+  --line: #2f2f2f;
+  --ink: #e8e7e4;
+  --muted: #9b9a97;
+  --faint: #6a6966;
+  --accent: #5b9df0;
+  --team: #6aa6ee;
+  --goal: #e0ab52;
+  --fitness: #5cc489;
+  --family: #e38297;
+  --admin: #8f8e8a;
+  --good: #2fe08a;
+  --warn: #f3c544;
+  --bad: #ff5a5a;
+  color-scheme: dark;
+}
+
+html,
+body {
+  background: var(--bg);
+  color: var(--ink);
+}
 body {
   font-family: var(--font-sans), system-ui, sans-serif;
-  padding-bottom: env(safe-area-inset-bottom);
+  -webkit-font-smoothing: antialiased;
 }
 
+/* Building blocks */
 .card {
-  @apply rounded-2xl bg-white p-4 shadow-sm ring-1 ring-slate-200 dark:bg-slate-900 dark:ring-slate-800;
+  @apply rounded-xl border border-line bg-raised p-4;
+}
+.panel {
+  @apply rounded-xl bg-surface p-4;
+}
+.label {
+  @apply text-xs font-medium text-muted;
 }
 .chip {
-  @apply inline-flex items-center rounded-full px-2 py-0.5 text-xs font-medium;
+  @apply inline-flex items-center gap-1 rounded-md bg-surface px-1.5 py-0.5 text-[11px] font-medium text-muted;
+}
+.dot {
+  @apply inline-block h-2 w-2 shrink-0 rounded-full;
+}
+.btn {
+  @apply inline-flex h-9 items-center justify-center gap-1.5 rounded-lg bg-ink px-3 text-sm font-medium text-bg transition-opacity hover:opacity-90 disabled:opacity-50;
+}
+.btn-quiet {
+  @apply inline-flex h-9 items-center justify-center gap-1.5 rounded-lg border border-line px-3 text-sm text-ink transition-colors hover:bg-hover disabled:opacity-50;
+}
+.btn-sm {
+  @apply h-7 rounded-md px-2 text-xs;
+}
+.field {
+  @apply w-full rounded-lg border border-line bg-bg px-3 py-2 text-base text-ink outline-none placeholder:text-faint focus:border-accent md:text-sm;
+}
+.row {
+  @apply flex items-center gap-3 border-t border-line py-2.5 first:border-0;
+}
+.big {
+  @apply font-semibold tracking-tight tabular-nums;
+}
+.lane-team { --lane: var(--team); }
+.lane-goal { --lane: var(--goal); }
+.lane-fitness { --lane: var(--fitness); }
+.lane-family { --lane: var(--family); }
+.lane-admin { --lane: var(--admin); }
+/* A calendar block: tinted, with a thin lane-coloured edge, like Notion Calendar. */
+.block {
+  background: color-mix(in srgb, var(--lane, var(--admin)) 14%, var(--raised));
+  border-left: 2px solid var(--lane, var(--admin));
+  @apply rounded-md px-2 py-1 text-xs leading-tight text-ink;
+}
+.block.draft {
+  background: transparent;
+  border: 1px dashed color-mix(in srgb, var(--lane, var(--admin)) 70%, transparent);
+  border-left-width: 2px;
+  border-left-style: solid;
+}
+.lane-dot {
+  background: var(--lane, var(--admin));
+}
+.scroll-x {
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.scroll-x::-webkit-scrollbar {
+  display: none;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .ring-anim {
+    transition: stroke-dashoffset 0.9s cubic-bezier(0.2, 0.8, 0.2, 1);
+  }
 }

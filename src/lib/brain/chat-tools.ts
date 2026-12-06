@@ -15,13 +15,14 @@ function obj(properties: Record<string, unknown>) {
 export const CHAT_TOOLS: Anthropic.Beta.BetaToolUnion[] = [
   {
     name: "create_task",
-    description: "Add a task Nitya mentions. Use the business slug from the context.",
+    description: "Add a task Nitya mentions. Use the business slug from the context. Pick the lane: team (someone waits on it), goal (moves a quest), fitness, family, admin.",
     strict: true,
     input_schema: obj({
       title: str,
       business_slug: nstr,
       due_date: { ...nstr, description: "YYYY-MM-DD in IST, or null" },
       priority: { type: "integer", enum: [1, 2, 3, 4] },
+      lane: { type: ["string", "null"], enum: ["team", "goal", "fitness", "family", "admin", null] },
     }),
   },
   {
@@ -50,9 +51,9 @@ export const CHAT_TOOLS: Anthropic.Beta.BetaToolUnion[] = [
   },
   {
     name: "log_expense",
-    description: "Log an expense.",
+    description: "Log a personal or household expense (Haven tracks Nitya's and their wife's money, not company books). Guess a short category like Groceries, Eating out, Travel, Home, Kids, Health, Shopping, Bills.",
     strict: true,
-    input_schema: obj({ amount: { type: "number" }, currency: { type: "string", enum: ["INR", "USD"] }, merchant: nstr, business_slug: nstr }),
+    input_schema: obj({ amount: { type: "number" }, currency: { type: "string", enum: ["INR", "USD"] }, merchant: nstr, category: nstr, paid_by: { type: "string", enum: ["nitya", "partner", "joint"] } }),
   },
   {
     name: "search_memory",
@@ -82,6 +83,7 @@ export async function runChatTool(name: string, input: Input): Promise<string> {
           business_id: await businessId(input.business_slug),
           due_at: dueToTimestamp((input.due_date as string) ?? null, null),
           priority: Number(input.priority ?? 3),
+          lane: (input.lane as string) ?? null,
           status: "todo",
           created_by: "me",
         })
@@ -129,7 +131,9 @@ export async function runChatTool(name: string, input: Input): Promise<string> {
         amount: Number(input.amount),
         currency: String(input.currency ?? "INR"),
         merchant: (input.merchant as string) ?? null,
-        business_id: await businessId(input.business_slug),
+        category: (input.category as string) ?? null,
+        paid_by: (input.paid_by as string) ?? "nitya",
+        household: true,
         source: "chat",
       });
       if (error) throw error;

@@ -1,0 +1,131 @@
+import "server-only";
+import { z } from "zod";
+import { betaZodOutputFormat } from "@anthropic-ai/sdk/helpers/beta/zod";
+import { adminClient } from "@/lib/supabase/admin";
+import { claude, FALLBACK } from "@/lib/brain/claude";
+import { env } from "@/lib/env";
+import { TZ } from "@/lib/time";
+import { LANES } from "./lanes";
+import { knowledgeText } from "./knowledge";
+import { ymdIST, dayLabel } from "./format";
+
+const TriageSchema = z.object({
+  tasks: z.array(
+    z.object({
+      ref: z.string().describe("T-ref from the list"),
+      lane: z.enum(LANES).describe("team: someone is waiting / operational; goal: moves a quest or long-term/strategic/growth work; fitness; family; admin: personal life admin"),
+      quest_id: z.string().nullable().describe("Id of the quest this moves, or null"),
+      blocking_others: z.boolean().describe("True if a team member, client or partner is waiting on Nitya for this"),
+      income_estimate: z.number().nullable().describe("Rough INR value this could bring in (proposal, renewal, invoice, sale), else null"),
+      estimate_min: z.number().nullable().describe("Minutes it'll likely take Nitya"),
+      delegate_to: z.string().nullable().describe("Person id from the team list if someone else should do this, else null. Only when it clearly fits their role and Nitya's own judgement isn't needed."),
+      delegate_reason: z.string().nullable().describe("Why them, in a few words, e.g. 'Rahela handles vendor quotes'"),
+    }),
+  ),
+});
+
+const SYSTEM = `You are Martha, Nitya's chief of staff. Classify Nitya's open tasks so Haven can plan the week, and suggest delegation where it protects Nitya's time.
+Use everything you know about Nitya (notes, habits, the meaning behind what they say), quests, and the team list. ClickUp Category maps: Operational -> team lane, Strategic/Growth -> goal lane (Growth usually raises income).
+Delegation: suggest only when a named team member clearly fits (role/strengths/past notes) and the task doesn't need Nitya's own judgment, relationships or sign-off. Be selective: a few good suggestions beat many weak ones.`;
+
+/** Classifies unclassified open tasks and refreshes delegation suggestions. */
+export async function triageTasks(limit = 40) {
+  const db = adminClient();
+  const { data: tasks } = await db
+    .from("tasks")
+    .select("id, title, details, priority, due_at, category, owner, businesses(slug), threads(subject)")
+    .in("status", ["inbox", "todo", "doing"])
+    .eq("owner", "me")
+    .is("classified_at", null)
+    .order("created_at", { ascending: false })
+    .limit(limit);
+  if (!tasks?.length) return { classified: 0, suggested: 0 };
+  const knowledge = await knowledgeText({ includePeople: true });
+  const refs = new Map<string, string>();
+  const lines = (tasks as unknown as { id: string; title: string; details: string | null; priority: number; due_at: string | null; category: string | null; businesses: { slug: string } | null; threads: { subject: string | null } | null }[]).map((t, i) => {
+    refs.set(`T${i + 1}`, t.id);
+    return `T${i + 1}: ${t.title}${t.details ? ` — ${t.details.slice(0, 200)}` : ""} | P${t.priority}${t.due_at ? ` | due ${t.due_at.slice(0, 10)}` : ""}${t.category ? ` | ClickUp category ${t.category}` : ""}${t.businesses ? ` | ${t.businesses.slug}` : ""}${t.threads?.subject ? ` | from email "${t.threads.subject}"` : ""}`;
+  });
+  const response = await claude().beta.messages.parse({
+    model: env.claudeModel(),
+    max_tokens: 8000,
+    ...FALLBACK,
+    output_config: { effort: "low", format: betaZodOutputFormat(TriageSchema) },
+    system: SYSTEM,
+    messages: [{ role: "user", content: `<knowledge>\n${knowledge}\n</knowledge>\n<tasks>\n${lines.join("\n")}\n</tasks>` }],
+  });
+  const out = response.parsed_output;
+  if (!out) return { classified: 0, suggested: 0 };
+  const { data: people } = await db.from("people").select("id");
+  const personIds = new Set((people ?? []).map((p) => p.id));
+  const { data: quests } = await db.from("quests").select("id");
+  const questIds = new Set((quests ?? []).map((q) => q.id));
+  let classified = 0;
+  let suggested = 0;
+  for (const t of out.tasks) {
+    const id = refs.get(t.ref);
+    if (!id) continue;
+    await db
+      .from("tasks")
+      .update({
+        lane: t.lane,
+        quest_id: t.quest_id && questIds.has(t.quest_id) ? t.quest_id : null,
+        blocking_others: t.blocking_others,
+        income_estimate: t.income_estimate,
+        estimate_min: t.estimate_min ? Math.round(t.estimate_min) : null,
+        classified_at: new Date().toISOString(),
+        ...(t.blocking_others ? { waiting_since: new Date().toISOString() } : {}),
+      })
+      .eq("id", id);
+    classified++;
+    if (t.delegate_to && personIds.has(t.delegate_to)) {
+      const { error } = await db
+        .from("delegation_suggestions")
+        .upsert({ task_id: id, person_id: t.delegate_to, reason: t.delegate_reason ?? "Fits their role", minutes_saved: t.estimate_min ? Math.round(t.estimate_min) : null, status: "suggested" }, { onConflict: "task_id", ignoreDuplicates: true });
+      if (!error) suggested++;
+    }
+  }
+  return { classified, suggested };
+}
+
+const BriefSchema = z.object({
+  headline: z.string().describe("One line greeting + the shape of the day, as Martha, e.g. 'Recovery is strong and the morning is clear: a good day for the Aeries proposal.'"),
+  focus: z.string().describe("The one thing that moves a goal today"),
+  protect: z.array(z.string()).describe("1-3 things protected today (workout, family time, focus hour)"),
+  note: z.string().nullable().describe("One nudge or heads-up (a deadline, someone waiting long, a habit slipping), or null"),
+});
+
+/** Writes today's 8 AM brief. */
+export async function writeBrief() {
+  const db = adminClient();
+  const day = ymdIST();
+  const start = new Date(`${day}T00:00:00+05:30`).toISOString();
+  const end = new Date(`${day}T23:59:59+05:30`).toISOString();
+  const [events, tasks, waiting, health, plan, knowledge] = await Promise.all([
+    db.from("calendar_events").select("title, starts_at, ends_at, kind").lt("starts_at", end).gt("ends_at", start).neq("status", "cancelled").order("starts_at"),
+    db.from("tasks").select("title, priority, due_at, lane, blocking_others").in("status", ["todo", "doing"]).eq("owner", "me").order("priority").limit(25),
+    db.from("threads").select("subject, last_message_at").eq("status", "needs_reply").order("last_message_at").limit(15),
+    db.from("health_daily").select("day, recovery_pct, sleep_hours").order("day", { ascending: false }).limit(3),
+    db.from("plan_blocks").select("title, lane, starts_at, ends_at, week_plans!inner(status)").gte("starts_at", start).lt("starts_at", end).neq("week_plans.status", "superseded").order("starts_at"),
+    knowledgeText(),
+  ]);
+  const t = (iso: string) => new Intl.DateTimeFormat("en-GB", { timeZone: TZ, hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).format(new Date(iso));
+  const prompt = `<today>${dayLabel(day)}</today>
+<knowledge>\n${knowledge}\n</knowledge>
+<calendar>${(events.data ?? []).map((e) => `${t(e.starts_at)}-${t(e.ends_at)} ${e.title} [${e.kind}]`).join("; ") || "nothing"}</calendar>
+<plan>${(plan.data ?? []).map((b) => `${t(b.starts_at)} ${b.title} [${b.lane}]`).join("; ") || "no plan yet"}</plan>
+<tasks>${(tasks.data ?? []).map((x) => `${x.title} (P${x.priority}${x.due_at ? `, due ${x.due_at.slice(0, 10)}` : ""}${x.blocking_others ? ", someone waiting" : ""})`).join("; ")}</tasks>
+<replies_owed>${(waiting.data ?? []).map((w) => w.subject).join("; ") || "none"}</replies_owed>
+<health>${(health.data ?? []).map((h) => `${h.day}: recovery ${h.recovery_pct ?? "?"}%, sleep ${h.sleep_hours ?? "?"}h`).join("; ") || "no data"}</health>`;
+  const response = await claude().beta.messages.parse({
+    model: env.claudeModel(),
+    max_tokens: 2000,
+    ...FALLBACK,
+    output_config: { effort: "low", format: betaZodOutputFormat(BriefSchema) },
+    system: "You are Martha writing Nitya's 8 AM brief. Warm, brief, specific, no filler. Speak in first person as Martha.",
+    messages: [{ role: "user", content: prompt }],
+  });
+  if (!response.parsed_output) return null;
+  await db.from("briefs").upsert({ day, body: response.parsed_output });
+  return response.parsed_output;
+}

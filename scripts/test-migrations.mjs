@@ -23,7 +23,7 @@ await db.exec(`
 
 const dir = path.join(root, "supabase/migrations");
 for (const f of fs.readdirSync(dir).sort()) {
-  if (f.includes("scheduler")) continue; // needs pg_cron/pg_net/vault, Supabase-only
+  if (f.includes("scheduler") || f.includes("life_jobs")) continue; // needs pg_cron/pg_net/vault, Supabase-only
   await db.exec(fs.readFileSync(path.join(dir, f), "utf8"));
   console.log("applied", f);
 }

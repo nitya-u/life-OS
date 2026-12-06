@@ -1,25 +1,27 @@
-import { Logo } from "@/components/Logo";
 import Link from "next/link";
-import { BottomNav } from "@/components/BottomNav";
-import { ChatBar } from "@/components/ChatBar";
+import { Logo } from "@/components/Logo";
+import { Sidebar } from "@/components/nav/Sidebar";
+import { MobileTabs } from "@/components/nav/MobileTabs";
+import { MarthaPanel } from "@/components/martha/MarthaPanel";
+import { Icon } from "@/components/ui/icons";
 
 export default function AppLayout({ children }: LayoutProps<"/">) {
   return (
-    <div className="mx-auto flex min-h-dvh max-w-xl flex-col">
-      <header className="flex items-center justify-between px-4 pt-4">
-        <span className="flex items-center gap-2 text-sm font-semibold tracking-wide text-slate-500">
-          <Logo size={18} className="text-slate-900 dark:text-slate-100" />
-          HAVEN
-        </span>
-        <Link href="/settings" className="text-sm text-slate-500">
-          Settings
-        </Link>
-      </header>
-      <main className="flex-1 space-y-4 px-4 py-4">{children}</main>
-      <div className="sticky bottom-0">
-        <ChatBar />
-        <BottomNav />
+    <div className="flex min-h-dvh">
+      <Sidebar />
+      <div className="min-w-0 flex-1">
+        <header className="sticky top-0 z-20 flex items-center justify-between border-b border-line bg-bg/90 px-4 pb-2.5 pt-[max(0.625rem,env(safe-area-inset-top))] backdrop-blur lg:hidden">
+          <Link href="/" className="flex items-center gap-2 text-sm font-semibold">
+            <Logo size={17} /> Haven
+          </Link>
+          <Link href="/settings" aria-label="Settings" className="text-muted">
+            <Icon.settings size={18} />
+          </Link>
+        </header>
+        <main className="mx-auto w-full max-w-6xl px-4 pb-28 pt-5 md:px-8 lg:pb-12 lg:pt-8">{children}</main>
       </div>
+      <MobileTabs />
+      <MarthaPanel />
     </div>
   );
 }
