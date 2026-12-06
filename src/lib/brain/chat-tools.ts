@@ -1,0 +1,145 @@
+import "server-only";
+import type Anthropic from "@anthropic-ai/sdk";
+import { adminClient } from "../supabase/admin";
+import { indexItem, searchEverything } from "../search-index";
+import { dueToTimestamp } from "./extract-prompt";
+
+const str = { type: "string" } as const;
+const nstr = { type: ["string", "null"] } as const;
+const nnum = { type: ["number", "null"] } as const;
+
+function obj(properties: Record<string, unknown>) {
+  return { type: "object" as const, properties, required: Object.keys(properties), additionalProperties: false };
+}
+
+export const CHAT_TOOLS: Anthropic.Beta.BetaToolUnion[] = [
+  {
+    name: "create_task",
+    description: "Add a task Nitya mentions. Use the business slug from the context.",
+    strict: true,
+    input_schema: obj({
+      title: str,
+      business_slug: nstr,
+      due_date: { ...nstr, description: "YYYY-MM-DD in IST, or null" },
+      priority: { type: "integer", enum: [1, 2, 3, 4] },
+    }),
+  },
+  {
+    name: "list_tasks",
+    description: "List open tasks, optionally for one business slug.",
+    strict: true,
+    input_schema: obj({ business_slug: nstr }),
+  },
+  {
+    name: "log_meal",
+    description: "Log something Nitya ate. Estimate calories and macros when she doesn't give them.",
+    strict: true,
+    input_schema: obj({ description: str, est_calories: nnum, protein_g: nnum, carbs_g: nnum, fat_g: nnum }),
+  },
+  {
+    name: "log_workout",
+    description: "Log a workout Nitya did.",
+    strict: true,
+    input_schema: obj({ kind: str, duration_min: nnum, notes: nstr }),
+  },
+  {
+    name: "log_journal",
+    description: "Save a thought, reflection or journal entry in Nitya's words.",
+    strict: true,
+    input_schema: obj({ body: str, mood: { type: ["integer", "null"], enum: [1, 2, 3, 4, 5, null] } }),
+  },
+  {
+    name: "log_expense",
+    description: "Log an expense.",
+    strict: true,
+    input_schema: obj({ amount: { type: "number" }, currency: { type: "string", enum: ["INR", "USD"] }, merchant: nstr, business_slug: nstr }),
+  },
+  {
+    name: "search_memory",
+    description: "Search everything captured (emails, tasks, journal, meals...) by meaning and keywords.",
+    strict: true,
+    input_schema: obj({ query: str }),
+  },
+];
+
+type Input = Record<string, unknown>;
+
+async function businessId(slug: unknown): Promise<string | null> {
+  if (typeof slug !== "string" || !slug) return null;
+  const { data } = await adminClient().from("businesses").select("id").eq("slug", slug).maybeSingle();
+  return data?.id ?? null;
+}
+
+/** Runs one tool call. Returns text for the tool_result. */
+export async function runChatTool(name: string, input: Input): Promise<string> {
+  const db = adminClient();
+  switch (name) {
+    case "create_task": {
+      const { data, error } = await db
+        .from("tasks")
+        .insert({
+          title: String(input.title),
+          business_id: await businessId(input.business_slug),
+          due_at: dueToTimestamp((input.due_date as string) ?? null, null),
+          priority: Number(input.priority ?? 3),
+          status: "todo",
+          created_by: "me",
+        })
+        .select("id, title, created_at, business_id")
+        .single();
+      if (error) throw error;
+      await indexItem({ source: "tasks", sourceId: data.id, text: `Task: ${data.title}`, businessId: data.business_id, occurredAt: data.created_at });
+      return `Created task "${data.title}".`;
+    }
+    case "list_tasks": {
+      let q = db.from("tasks").select("title, priority, due_at, status, businesses(slug)").in("status", ["inbox", "todo", "doing", "waiting"]).order("priority").limit(30);
+      const id = await businessId(input.business_slug);
+      if (id) q = q.eq("business_id", id);
+      const { data } = await q;
+      return JSON.stringify(data ?? []);
+    }
+    case "log_meal": {
+      const { data, error } = await db
+        .from("meals")
+        .insert({ description: String(input.description), est_calories: input.est_calories, protein_g: input.protein_g, carbs_g: input.carbs_g, fat_g: input.fat_g, source: "chat" })
+        .select("id, eaten_at")
+        .single();
+      if (error) throw error;
+      await indexItem({ source: "meals", sourceId: data.id, text: `Meal: ${input.description}`, occurredAt: data.eaten_at });
+      return "Meal logged.";
+    }
+    case "log_workout": {
+      const { data, error } = await db
+        .from("workouts")
+        .insert({ started_at: new Date().toISOString(), kind: String(input.kind), duration_min: input.duration_min, notes: input.notes, source: "chat" })
+        .select("id, started_at")
+        .single();
+      if (error) throw error;
+      await indexItem({ source: "workouts", sourceId: data.id, text: `Workout: ${input.kind} ${input.notes ?? ""}`, occurredAt: data.started_at });
+      return "Workout logged.";
+    }
+    case "log_journal": {
+      const { data, error } = await db.from("journal_entries").insert({ body: String(input.body), mood: input.mood, source: "chat" }).select("id, written_at").single();
+      if (error) throw error;
+      await indexItem({ source: "journal_entries", sourceId: data.id, text: String(input.body), occurredAt: data.written_at });
+      return "Saved to journal.";
+    }
+    case "log_expense": {
+      const { error } = await db.from("expenses").insert({
+        amount: Number(input.amount),
+        currency: String(input.currency ?? "INR"),
+        merchant: (input.merchant as string) ?? null,
+        business_id: await businessId(input.business_slug),
+        source: "chat",
+      });
+      if (error) throw error;
+      return "Expense logged.";
+    }
+    case "search_memory": {
+      const hits = await searchEverything(String(input.query), { limit: 8 });
+      return JSON.stringify(hits.map((h) => ({ type: h.source_table, when: h.occurred_at, text: h.content.slice(0, 800) })));
+    }
+    default:
+      throw new Error(`Unknown tool ${name}`);
+  }
+}

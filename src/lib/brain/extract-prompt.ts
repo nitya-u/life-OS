@@ -1,0 +1,100 @@
+/** Prompt text and pure helpers for task extraction (no I/O, so they're unit-testable). */
+
+export const EXTRACTION_SYSTEM_PROMPT = `You are the capture layer of Nitya's personal operating system. Nitya runs several businesses and gets work asked of her across many inboxes. Things asked in email that never get logged never get done or delegated; your job is to make sure every real ask becomes a task.
+
+Read the email thread and return:
+- tasks: every concrete action created by the NEW messages (marked [NEW]). Earlier messages are context only.
+- thread_status and thread_summary for the whole thread.
+
+What counts as a task:
+- Something someone asks Nitya or her team to do, decide, send, review, pay, or reply to with substance.
+- A commitment Nitya made in an outbound message ("I'll send it Friday") — owner "me".
+- A commitment the other party made that Nitya will want to chase ("we'll get you the contract by Monday") — owner "someone_else".
+
+What does not:
+- Pleasantries, thanks, FYIs, newsletters, receipts and automated notifications unless they demand an action (e.g. a failed payment, a renewal deadline).
+- Anything already covered by the open tasks listed for this thread. Never duplicate them.
+
+Delegation: when a task is routine operational work that matches a team member's role or strengths, set owner "delegate" and suggest that person by email. Client relationships, money decisions and anything only Nitya can decide stay with "me". Only suggest people from the list given.
+
+Dates: convert relative dates ("tomorrow", "end of week", "Thursday") using the current date and timezone given. EOW means Friday. Leave due_date null when no date is stated or clearly implied.
+
+Never copy passwords, one-time codes, ID numbers, policy numbers or account numbers into any field. Refer to them generically ("the policy number in the email").
+
+Most threads produce zero or one task. Return an empty tasks array when nothing needs doing.`;
+
+export type RenderMessage = {
+  direction: string;
+  from_name: string | null;
+  from_email: string | null;
+  to_emails: string[];
+  sent_at: string;
+  body_text: string | null;
+  isNew: boolean;
+};
+
+export function renderThreadForExtraction(input: {
+  now: Date;
+  timezone: string;
+  accountEmail: string;
+  defaultBusinessSlug: string | null;
+  subject: string | null;
+  messages: RenderMessage[];
+  businesses: { slug: string; name: string; description: string | null; domains: string[] }[];
+  people: { name: string; emails: string[]; role: string | null; strengths: string | null; business: string | null }[];
+  openTasks: { title: string; status: string }[];
+}): string {
+  const fmt = (d: Date | string) =>
+    new Intl.DateTimeFormat("en-GB", {
+      timeZone: input.timezone,
+      weekday: "short",
+      year: "numeric",
+      month: "short",
+      day: "numeric",
+      hour: "2-digit",
+      minute: "2-digit",
+    }).format(new Date(d));
+
+  const businesses = input.businesses
+    .map((b) => `- ${b.slug}: ${b.name}${b.description ? ` (${b.description})` : ""}${b.domains.length ? ` [domains: ${b.domains.join(", ")}]` : ""}`)
+    .join("\n");
+  const people = input.people.length
+    ? input.people
+        .map((p) => `- ${p.name} <${p.emails[0] ?? "no email"}>${p.role ? `, ${p.role}` : ""}${p.business ? ` @${p.business}` : ""}${p.strengths ? `. Good for: ${p.strengths}` : ""}`)
+        .join("\n")
+    : "(none yet: do not suggest delegates)";
+  const open = input.openTasks.length ? input.openTasks.map((t) => `- [${t.status}] ${t.title}`).join("\n") : "(none)";
+  const thread = input.messages
+    .map((m) => {
+      const who = m.direction === "outbound" ? `Nitya (${m.from_email})` : `${m.from_name ?? ""} <${m.from_email ?? "?"}>`;
+      return `${m.isNew ? "[NEW] " : ""}${fmt(m.sent_at)} — ${who} → ${m.to_emails.join(", ")}\n${(m.body_text ?? "").slice(0, 6000)}`;
+    })
+    .join("\n\n---\n\n");
+
+  return `<context>
+Now: ${fmt(input.now)} (${input.timezone})
+Inbox this arrived in: ${input.accountEmail}
+Default business for this inbox: ${input.defaultBusinessSlug ?? "unknown"}
+
+Businesses:
+${businesses}
+
+Team members who can take delegated work:
+${people}
+
+Open tasks already captured from this thread:
+${open}
+</context>
+
+<thread subject="${(input.subject ?? "(no subject)").replace(/"/g, "'")}">
+${thread}
+</thread>`;
+}
+
+/** Turns a YYYY-MM-DD (+ optional HH:MM) in IST into an ISO timestamp. Date-only means end of that day. */
+export function dueToTimestamp(date: string | null, time: string | null, offset = "+05:30"): string | null {
+  if (!date || !/^\d{4}-\d{2}-\d{2}$/.test(date)) return null;
+  const t = time && /^\d{2}:\d{2}$/.test(time) ? `${time}:00` : "18:00:00";
+  const d = new Date(`${date}T${t}${offset}`);
+  return Number.isNaN(d.getTime()) ? null : d.toISOString();
+}
