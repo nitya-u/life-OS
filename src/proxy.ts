@@ -1,7 +1,7 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { createServerClient } from "@supabase/ssr";
 
-const PUBLIC = ["/welcome", "/login", "/auth/callback", "/api/jobs", "/api/webhooks", "/manifest.webmanifest", "/sw.js", "/icon"];
+const PUBLIC = ["/welcome", "/login", "/auth/", "/api/jobs", "/api/webhooks", "/manifest.webmanifest", "/sw.js", "/icon"];
 
 /**
  * Refreshes the Supabase session cookie. Signed-out visitors see the public landing page at "/"
@@ -25,6 +25,13 @@ export async function proxy(request: NextRequest) {
   );
   const { data } = await supabase.auth.getUser();
   const path = request.nextUrl.pathname;
+  // If Supabase fell back to the Site URL (redirect not allow-listed), finish sign-in instead of losing the link.
+  const sp = request.nextUrl.searchParams;
+  if (!data.user && !path.startsWith("/auth/") && (sp.has("code") || sp.has("token_hash"))) {
+    const to = request.nextUrl.clone();
+    to.pathname = sp.has("token_hash") ? "/auth/confirm" : "/auth/callback";
+    return NextResponse.redirect(to);
+  }
   if (!data.user && !PUBLIC.some((p) => path.startsWith(p))) {
     if (path.startsWith("/api/")) return NextResponse.json({ error: "unauthorized" }, { status: 401 });
     if (path === "/") {

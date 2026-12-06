@@ -4,6 +4,7 @@ import { browserClient } from "@/lib/supabase/browser";
 
 const ERRORS: Record<string, string> = {
   "not-allowed": "That email can't sign in here. Life OS is private.",
+  "link-failed": "That link didn't work. It may have expired or been opened in a different browser. Request a new one.",
 };
 
 /** Magic-link sign-in. Only OWNER_EMAIL gets past /auth/callback; signups are off. */
@@ -20,6 +21,8 @@ export function SignInForm({ autoFocus = false }: { autoFocus?: boolean }) {
 
   async function submit(e: React.FormEvent) {
     e.preventDefault();
+    // A second request would overwrite the PKCE verifier and break the first link.
+    if (state === "sending") return;
     setState("sending");
     setError(null);
     const { error } = await browserClient().auth.signInWithOtp({

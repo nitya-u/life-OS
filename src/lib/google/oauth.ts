@@ -5,15 +5,23 @@ import { adminClient } from "../supabase/admin";
 import { decryptSecret, encryptSecret } from "../crypto";
 import { env } from "../env";
 
-// Read + compose/send (drafts and one-tap replies later) + calendar read and event edits
-// (to move the workout block). These are Google "restricted"/"sensitive" scopes: see docs/SETUP.md.
+// Asked for once, up front, so later features never need a reconnect (Nitya, 6 Dec):
+// mail (read, label, draft, send, send-as aliases), full calendar, Drive and the
+// Docs/Sheets/Slides editors, contacts and Google Tasks. Most are Google "restricted"
+// scopes; the app runs unverified for personal use: see docs/SETUP.md.
 export const GOOGLE_SCOPES = [
   "openid",
   "email",
   "profile",
   "https://www.googleapis.com/auth/gmail.modify",
-  "https://www.googleapis.com/auth/calendar.readonly",
-  "https://www.googleapis.com/auth/calendar.events",
+  "https://www.googleapis.com/auth/gmail.settings.basic",
+  "https://www.googleapis.com/auth/calendar",
+  "https://www.googleapis.com/auth/drive",
+  "https://www.googleapis.com/auth/documents",
+  "https://www.googleapis.com/auth/spreadsheets",
+  "https://www.googleapis.com/auth/presentations",
+  "https://www.googleapis.com/auth/contacts",
+  "https://www.googleapis.com/auth/tasks",
 ];
 
 export function oauthClient() {
