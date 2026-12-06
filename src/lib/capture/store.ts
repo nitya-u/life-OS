@@ -85,9 +85,10 @@ export async function storeConversation(
   const fresh = parsed.filter((m) => !seen.has(m.externalId));
   if (!fresh.length) return 0;
 
+  // Upsert-ignore: a parallel sync may have stored the same message a moment ago.
   const { data: inserted, error } = await db
     .from("messages")
-    .insert(
+    .upsert(
       fresh.map((m) => ({
         thread_id: threadRow.id,
         external_id: m.externalId,
@@ -103,6 +104,7 @@ export async function storeConversation(
         // Bulk mail is kept for search but never sent to Claude for task extraction.
         extraction_status: m.isBulk ? "skipped" : "pending",
       })),
+      { onConflict: "thread_id,external_id", ignoreDuplicates: true },
     )
     .select("id, sent_at, body_text, from_name, from_email");
   if (error) throw error;
@@ -116,7 +118,7 @@ export async function storeConversation(
       text: `Email: ${subject ?? "(no subject)"}\nFrom: ${row.from_name ?? ""} <${row.from_email ?? ""}>\nTo inbox: ${account.external_account_id}\n\n${row.body_text ?? ""}`,
     });
   }
-  return fresh.length;
+  return inserted?.length ?? 0;
 }
 
 /** Email domains of every business, so mail to our own group/shared addresses isn't treated as a mailing list. */
