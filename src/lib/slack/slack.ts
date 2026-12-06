@@ -101,7 +101,7 @@ export async function linkPeople(accountId?: string): Promise<number> {
     for (const u of r.members) {
       const email = u.profile.email?.toLowerCase();
       if (!email || u.deleted || u.is_bot) continue;
-      const { data } = await db.from("people").update({ slack_user_id: u.id }).eq("email", email).is("slack_user_id", null).select("id");
+      const { data } = await db.from("people").update({ slack_user_id: u.id }).contains("emails", [email]).is("slack_user_id", null).select("id");
       linked += data?.length ?? 0;
     }
     cursor = r.response_metadata?.next_cursor || undefined;
