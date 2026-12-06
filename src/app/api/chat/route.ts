@@ -3,8 +3,7 @@ import type Anthropic from "@anthropic-ai/sdk";
 import { currentOwner } from "@/lib/supabase/server";
 import { adminClient } from "@/lib/supabase/admin";
 import { claude, FALLBACK } from "@/lib/brain/claude";
-import { CHAT_TOOLS, runChatTool } from "@/lib/brain/chat-tools";
-import { LIFE_TOOLS, isLifeTool, runLifeTool } from "@/lib/brain/life-tools";
+import { ALL_TOOLS, runAnyTool } from "@/lib/brain/all-tools";
 import { knowledgeText } from "@/lib/life/knowledge";
 import { env } from "@/lib/env";
 
@@ -22,7 +21,9 @@ Habits:
 - Suggest delegation when a task fits someone on the team better; say who and why in one line.
 - Push back kindly when a plan doesn't match Nitya's stated goals.
 - Money in Haven is personal and household only (Nitya and their wife), never company books.
-- Never store passwords, PINs, CVVs or OTPs. ID documents belong in the encrypted vault, not chat.`;
+- You see every inbox (six Google accounts and Microsoft for Prospicience), every calendar, Slack (Sherpa), ClickUp, Notion, Gemini meeting notes and Whoop. Look things up with tools before answering.
+- Anything that goes out to another person (email, Slack, ClickUp comment, WhatsApp) is a draft via draft_message that Nitya approves with one tap. Never say it was sent.
+- Government documents and numbers (passport, PAN, Aadhaar, bank account) go only in the encrypted vault (vault_save / vault_find), never in tasks, notes, Notion, ClickUp or Slack. Never store passwords, PINs, CVVs or OTPs; suggest a password manager.`;
 
 const MODES: Record<string, string> = {
   discovery: `GOAL DISCOVERY MODE. Run Nitya's onboarding as a relaxed conversation, one question at a time, adapting to answers. Start from what you've seen (use whats_waiting / search_memory if helpful) rather than a blank page.
@@ -59,7 +60,7 @@ ${knowledge}
 ${last.content}`;
 
   const system = MODES[mode ?? ""] ? `${SYSTEM}\n\n${MODES[mode!]}` : SYSTEM;
-  const tools = [...CHAT_TOOLS, ...LIFE_TOOLS];
+  const tools = ALL_TOOLS;
 
   for (let i = 0; i < 8; i++) {
     const response = await claude().beta.messages.create({
@@ -82,7 +83,7 @@ ${last.content}`;
       calls.map(async (c): Promise<Anthropic.Beta.BetaToolResultBlockParam> => {
         try {
           const input = c.input as Record<string, unknown>;
-          const content = isLifeTool(c.name) ? await runLifeTool(c.name, input) : await runChatTool(c.name, input);
+          const content = await runAnyTool(c.name, input, "chat");
           return { type: "tool_result", tool_use_id: c.id, content };
         } catch (err) {
           return { type: "tool_result", tool_use_id: c.id, content: String((err as Error).message ?? err), is_error: true };

@@ -2,8 +2,7 @@ import "server-only";
 import type Anthropic from "@anthropic-ai/sdk";
 import { adminClient } from "../supabase/admin";
 import { claude, FALLBACK } from "./claude";
-import { CHAT_TOOLS, runChatTool } from "./chat-tools";
-import { CONNECTOR_TOOLS, runConnectorTool } from "./connector-tools";
+import { ALL_TOOLS, runAnyTool } from "./all-tools";
 import { env } from "../env";
 
 export type { Via } from "../vault/vault";
@@ -27,9 +26,7 @@ async function contextLine() {
   return `<context>Now: ${now} (IST). Businesses: ${(businesses ?? []).map((b) => `${b.slug} (${b.name})`).join(", ")}</context>`;
 }
 
-async function runTool(name: string, input: Record<string, unknown>, via: Via) {
-  return (await runConnectorTool(name, input, { via })) ?? (await runChatTool(name, input));
-}
+const runTool = (name: string, input: Record<string, unknown>, via: Via) => runAnyTool(name, input, via);
 
 /**
  * Runs Martha with every tool until she answers. `onText` receives text as it streams,
@@ -48,7 +45,7 @@ export async function runMartha(history: MarthaTurn[], opts: { via: Via; onText?
       ...FALLBACK,
       output_config: { effort: "low" },
       system,
-      tools: [...CHAT_TOOLS, ...CONNECTOR_TOOLS],
+      tools: ALL_TOOLS,
       messages,
     });
     if (opts.onText) stream.on("text", (t) => opts.onText!(t));

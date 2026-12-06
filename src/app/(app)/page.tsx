@@ -1,4 +1,5 @@
 import { Suspense } from "react";
+import { Drafts } from "@/components/life/Drafts";
 import Link from "next/link";
 import { Loading } from "@/components/Loading";
 import { PageHeader, Section, Empty } from "@/components/ui/Page";
@@ -7,13 +8,13 @@ import { Icon } from "@/components/ui/icons";
 import { OpenMartha } from "@/components/martha/OpenMartha";
 import { BalanceBars, DayList, QuestList, SuggestionList, WaitingList } from "@/components/life/blocks";
 import { activeQuests, brief, compass, db, eventLane, healthDays, latestPlan, moneyMonth, partnerRequestsOpen, suggestions, todayEvents, waitingOnMe, weekBalance } from "@/lib/life/data";
-import { dayLabel, greeting, money, weekStartIST, ymdIST } from "@/lib/life/format";
+import { dayLabel, greeting, money, nowMs, weekStartIST, ymdIST } from "@/lib/life/format";
 import { refreshBrief } from "./life-actions";
 
 async function HomeContent() {
   const d = await db();
   const today = ymdIST();
-  const [b, health, waiting, events, balance, quests, sugg, cash, c, requests, plan] = await Promise.all([
+  const [b, health, waiting, events, balance, quests, sugg, cash, c, requests, plan, { data: drafts }] = await Promise.all([
     brief(d),
     healthDays(d, 7),
     waitingOnMe(d),
@@ -25,10 +26,11 @@ async function HomeContent() {
     compass(d),
     partnerRequestsOpen(d),
     latestPlan(d, weekStartIST()),
+    d.from("outbound_messages").select("id, channel, to_label, body, created_at").eq("status", "draft").order("created_at", { ascending: false }).limit(10),
   ]);
   const h = health.at(-1);
   const todayHealth = h?.day === today ? h : null;
-  const now = Date.now();
+  const now = nowMs();
   const blocks = (plan?.blocks ?? []).filter((x) => ymdIST(new Date(x.starts_at)) === today);
   const mine = new Set(blocks.map((x) => x.google_event_id).filter(Boolean));
   const upcoming = [
@@ -62,6 +64,12 @@ async function HomeContent() {
             Start goal discovery
           </OpenMartha>
         </div>
+      )}
+
+      {!!drafts?.length && (
+        <Section title={`Ready to send · ${drafts.length}`} className="mb-4">
+          <Drafts drafts={drafts} />
+        </Section>
       )}
 
       <div className="grid gap-4 lg:grid-cols-3">

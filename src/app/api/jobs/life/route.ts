@@ -1,7 +1,9 @@
 import { NextResponse } from "next/server";
 import { isCronAuthorized } from "@/lib/jobs/auth";
 import { triageTasks, writeBrief } from "@/lib/life/triage";
-import { draftWeekPlan, scoreLastWeek } from "@/lib/life/planner";
+import { draftWeekPlan, scoreLastWeek, weeklyReviewText } from "@/lib/life/planner";
+import { writeWeeklyReview } from "@/lib/notion/sync";
+import { weekStartIST } from "@/lib/life/format";
 
 export const maxDuration = 300;
 
@@ -19,8 +21,17 @@ async function handle(req: Request) {
     if (job === "triage" || job === "morning") out.triage = await triageTasks();
     if (job === "morning") out.brief = !!(await writeBrief());
     if (job === "weekly") {
-      out.scored = await scoreLastWeek();
+      // Runs Sunday evening, so "this week" is the one that's ending.
+      const ending = weekStartIST();
+      out.scored = await scoreLastWeek(ending);
       out.plan = await draftWeekPlan();
+      // Notion is optional: a missing token shouldn't stop the plan.
+      try {
+        const r = await weeklyReviewText(ending);
+        out.review = await writeWeeklyReview(ending, r.title, r.body);
+      } catch (e) {
+        out.review_error = String((e as Error).message ?? e);
+      }
     }
     return NextResponse.json(out);
   } catch (err) {

@@ -16,7 +16,8 @@ function LoginForm() {
   const [email, setEmail] = useState("");
   const [sent, setSent] = useState(false);
   const [sending, setSending] = useState(false);
-  const linkError = useSearchParams().get("error");
+  const params = useSearchParams();
+  const linkError = params.get("error");
   const [error, setError] = useState<string | null>(() => {
     const e = linkError;
     return e === "not-allowed"
@@ -31,6 +32,9 @@ function LoginForm() {
     if (sending) return;
     setSending(true);
     setError(null);
+    // Where to land after the emailed link (e.g. the Claude connector's authorize page). Read by /auth/finish.
+    const next = params.get("next");
+    document.cookie = next && next.startsWith("/") && !next.startsWith("//") ? `haven_next=${encodeURIComponent(next)}; path=/; max-age=3600; samesite=lax; secure` : "haven_next=; path=/; max-age=0";
     const { error } = await browserClient().auth.signInWithOtp({
       email,
       options: { emailRedirectTo: `${window.location.origin}/auth/callback`, shouldCreateUser: false },
@@ -41,11 +45,14 @@ function LoginForm() {
   }
 
   return (
-    <main className="mx-auto flex min-h-dvh max-w-sm flex-col justify-center gap-4 p-6">
-      <Logo size={56} />
-      <h1 className="text-2xl font-semibold">Haven</h1>
+    <main className="mx-auto flex min-h-dvh max-w-sm flex-col justify-center gap-5 p-6">
+      <Logo size={48} />
+      <div>
+        <h1 className="text-2xl font-semibold tracking-tight">Haven</h1>
+        <p className="mt-1 text-sm text-muted">Sign in with your email. We&apos;ll send you a link.</p>
+      </div>
       {sent ? (
-        <p className="text-sm text-slate-600">Check your email for a sign-in link.</p>
+        <p className="card text-sm">Check your email for a sign-in link. Open it on this device.</p>
       ) : (
         <form onSubmit={submit} className="grid gap-3">
           <input
@@ -54,12 +61,13 @@ function LoginForm() {
             value={email}
             onChange={(e) => setEmail(e.target.value)}
             placeholder="you@example.com"
-            className="rounded-lg bg-white px-3 py-2 ring-1 ring-slate-200 dark:bg-slate-900 dark:ring-slate-700"
+            autoComplete="email"
+            className="field"
           />
-          <button disabled={sending} className="rounded-full bg-sky-600 py-2 text-white disabled:opacity-60">
+          <button disabled={sending} className="btn justify-center">
             {sending ? "Sending…" : "Email me a link"}
           </button>
-          {error && <p className="text-sm text-rose-600">{error}</p>}
+          {error && <p className="text-sm text-bad">{error}</p>}
         </form>
       )}
     </main>

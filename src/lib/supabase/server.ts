@@ -28,3 +28,13 @@ export async function currentOwner() {
   if (!data.user || email !== env.ownerEmail()) return null;
   return data.user;
 }
+
+/** Nitya's wife (or another active household partner), signed in. Null for anyone else. */
+export async function currentPartner() {
+  const supabase = await serverClient();
+  const { data } = await supabase.auth.getUser();
+  const email = data.user?.email?.toLowerCase();
+  if (!data.user || !email || email === env.ownerEmail()) return null;
+  const { data: m } = await supabase.from("household_members").select("id, name, email").eq("role", "partner").eq("active", true).eq("user_id", data.user.id).maybeSingle();
+  return m ? { user: data.user, member: m } : null;
+}

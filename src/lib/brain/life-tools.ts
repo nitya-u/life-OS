@@ -5,6 +5,7 @@ import { draftWeekPlan, nextPlanningWeek } from "../life/planner";
 import { triageTasks } from "../life/triage";
 import { weekStartIST, ymdIST } from "../life/format";
 import { LANES } from "../life/lanes";
+import { delegateTaskTo } from "../life/delegate";
 
 const str = { type: "string" } as const;
 const nstr = { type: ["string", "null"] } as const;
@@ -115,7 +116,7 @@ export const LIFE_TOOLS: Anthropic.Beta.BetaToolUnion[] = [
   },
   {
     name: "delegate_task",
-    description: "Hand a task to a team member (marks it waiting on them).",
+    description: "Hand a task to a team member: marks it waiting on them and assigns it in ClickUp when the task is there.",
     strict: true,
     input_schema: obj({ task: { ...str, description: "Task id or words from its title" }, person_name: str }),
   },
@@ -299,9 +300,8 @@ export async function runLifeTool(name: string, input: Input): Promise<string> {
       if (!task) return "I couldn't find that task.";
       const { data: person } = await db.from("people").select("id, name").ilike("name", `%${String(input.person_name)}%`).limit(1).maybeSingle();
       if (!person) return `I don't have ${input.person_name} in the team list yet.`;
-      await db.from("tasks").update({ owner: "delegate", status: "waiting", assignee_id: person.id }).eq("id", task.id);
-      await db.from("delegation_suggestions").update({ status: "accepted", decided_at: new Date().toISOString() }).eq("task_id", task.id);
-      return `"${task.title}" is now with ${person.name}.`;
+      const note = await delegateTaskTo(task.id, person.id);
+      return `"${task.title}" is now with ${person.name}.${note}`;
     }
     case "complete_task": {
       const task = await findTask(String(input.task));

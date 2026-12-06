@@ -7,6 +7,7 @@ import { draftWeekPlan } from "@/lib/life/planner";
 import { triageTasks, writeBrief } from "@/lib/life/triage";
 import { pushPlanToCalendar } from "@/lib/life/calendar-push";
 import { isLane } from "@/lib/life/lanes";
+import { delegateTaskTo } from "@/lib/life/delegate";
 
 async function db() {
   if (!(await currentOwner())) throw new Error("Not signed in");
@@ -104,8 +105,7 @@ export async function acceptSuggestion(id: string) {
   const d = await db();
   const { data: s } = await d.from("delegation_suggestions").select("task_id, person_id").eq("id", id).single();
   if (!s) return;
-  await d.from("tasks").update({ owner: "delegate", status: "waiting", assignee_id: s.person_id }).eq("id", s.task_id);
-  await d.from("delegation_suggestions").update({ status: "accepted", decided_at: new Date().toISOString() }).eq("id", id);
+  await delegateTaskTo(s.task_id, s.person_id);
   done("/delegate");
 }
 
@@ -123,7 +123,8 @@ export async function refreshSuggestions() {
 export async function delegateTo(taskId: string, form: FormData) {
   const personId = str(form, "person_id");
   if (!personId) return;
-  await (await db()).from("tasks").update({ owner: "delegate", status: "waiting", assignee_id: personId }).eq("id", taskId);
+  await db();
+  await delegateTaskTo(taskId, personId);
   done("/delegate");
 }
 

@@ -8,7 +8,7 @@ import { OpenMartha } from "@/components/martha/OpenMartha";
 import type { Quest, TaskItem, WaitingItem } from "@/lib/life/data";
 import { LANE_SHORT, LANES, type Lane } from "@/lib/life/lanes";
 import { fmtTime, fmtDay } from "@/lib/time";
-import { money, since } from "@/lib/life/format";
+import { money, nowMs, since } from "@/lib/life/format";
 
 export function LaneDot({ lane }: { lane: Lane }) {
   return <span className={`dot lane-dot lane-${lane}`} title={LANE_SHORT[lane]} />;
@@ -33,7 +33,7 @@ export function TaskList({ tasks, empty = "Nothing here.", showBusiness = true, 
               </span>
               {showBusiness && t.business && <span>{t.business.name}</span>}
               {t.due_at && <span className={new Date(t.due_at) < new Date() ? "text-bad" : ""}>Due {fmtDay(t.due_at)}</span>}
-              {t.blocking_others && <span className="text-warn">Someone's waiting</span>}
+              {t.blocking_others && <span className="text-warn">Someone&apos;s waiting</span>}
               {t.income_estimate ? <span className="text-good">{money(t.income_estimate, "INR", true)}</span> : null}
               {t.priority === 1 && <span className="text-bad">Urgent</span>}
             </div>
@@ -64,7 +64,7 @@ export function WaitingList({ items, limit = 6, empty = "Nobody is waiting on yo
             <p className="truncate text-sm">{w.title}</p>
             <p className="truncate text-[11px] text-muted">{[w.kind === "reply" ? "Reply owed" : "Task", w.who, w.business].filter(Boolean).join(" · ")}</p>
           </Link>
-          <span className={`shrink-0 text-[11px] tabular-nums ${w.since && Date.now() - new Date(w.since).getTime() > 2 * 86_400_000 ? "text-warn" : "text-muted"}`}>{since(w.since)}</span>
+          <span className={`shrink-0 text-[11px] tabular-nums ${w.since && nowMs() - new Date(w.since).getTime() > 2 * 86_400_000 ? "text-warn" : "text-muted"}`}>{since(w.since)}</span>
         </li>
       ))}
       {items.length > limit && <li className="pt-2 text-xs text-muted">+{items.length - limit} more</li>}
@@ -158,7 +158,7 @@ type TimelineItem = { id: string; starts_at: string; ends_at: string; title: str
 /** A day as a list with hanging times, like Notion Calendar's agenda. */
 export function DayList({ items, empty = "Nothing scheduled." }: { items: TimelineItem[]; empty?: string }) {
   if (!items.length) return <Empty>{empty}</Empty>;
-  const now = Date.now();
+  const now = nowMs();
   return (
     <ol className="space-y-1.5">
       {items.map((i) => {

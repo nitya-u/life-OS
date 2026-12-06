@@ -1,3 +1,4 @@
+import { Suspense } from "react";
 import Link from "next/link";
 import { Logo } from "@/components/Logo";
 import { Sidebar } from "@/components/nav/Sidebar";
@@ -21,7 +22,9 @@ export default function AppLayout({ children }: LayoutProps<"/">) {
         <main className="mx-auto w-full max-w-6xl px-4 pb-28 pt-5 md:px-8 lg:pb-12 lg:pt-8">{children}</main>
       </div>
       <MobileTabs />
-      <MarthaPanel />
+      <Suspense fallback={null}>
+        <MarthaPanel />
+      </Suspense>
     </div>
   );
 }

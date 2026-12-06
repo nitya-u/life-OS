@@ -45,6 +45,7 @@ const LIFE = [
   { href: "/household", label: "Household", icon: Icon.home2 },
   { href: "/journal", label: "Journal", icon: Icon.journal },
   { href: "/martha", label: "What Martha knows", icon: Icon.brain },
+  { href: "/vault", label: "Vault", icon: Icon.lock },
 ];
 
 export function Sidebar() {

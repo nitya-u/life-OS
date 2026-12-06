@@ -46,6 +46,7 @@ export function MarthaPanel({ endpoint = "/api/chat", name = "Martha", suggestio
   useEffect(() => {
     try {
       const saved = sessionStorage.getItem(STORE + endpoint);
+      // eslint-disable-next-line react-hooks/set-state-in-effect -- restore this tab's conversation once on mount
       if (saved) setTurns(JSON.parse(saved) as Turn[]);
     } catch {}
     if ("serviceWorker" in navigator) navigator.serviceWorker.register("/sw.js", { scope: "/", updateViaCache: "none" }).catch(() => {});
@@ -178,7 +179,7 @@ export function MarthaPanel({ endpoint = "/api/chat", name = "Martha", suggestio
           )}
           {turns.map((t, i) => (
             <div key={i} className={t.role === "user" ? "ml-auto w-fit max-w-[85%] rounded-2xl rounded-br-md bg-ink px-3 py-2 text-bg" : "max-w-[92%] whitespace-pre-wrap"}>
-              {t.text}
+              {t.role === "assistant" ? <Linked text={t.text} /> : t.text}
             </div>
           ))}
           {busy && <p className="animate-pulse text-sm text-muted">{name} is thinking…</p>}
@@ -215,4 +216,25 @@ export function MarthaPanel({ endpoint = "/api/chat", name = "Martha", suggestio
       </div>
     </div>
   );
+}
+
+const LINK = /\[([^\]]+)\]\(((?:https?:\/\/|\/)[^)\s]+)\)|(https?:\/\/[^\s)]+|\/\?approve=[0-9a-f-]+)/g;
+
+/** Martha's replies with markdown links, bare URLs and approval links made clickable. */
+function Linked({ text }: { text: string }) {
+  const out: React.ReactNode[] = [];
+  let last = 0;
+  for (const m of text.matchAll(LINK)) {
+    out.push(text.slice(last, m.index));
+    const href = m[2] ?? m[3];
+    const label = m[1] ?? (href.startsWith("/?approve=") ? "Review draft" : href);
+    out.push(
+      <a key={m.index} href={href} target={href.startsWith("/") ? undefined : "_blank"} rel="noreferrer" className="underline decoration-faint underline-offset-2 hover:decoration-ink">
+        {label}
+      </a>,
+    );
+    last = m.index! + m[0].length;
+  }
+  out.push(text.slice(last));
+  return <>{out}</>;
 }

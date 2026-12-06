@@ -21,6 +21,7 @@ const GROUPS: { title: string; items: { href: string; label: string; sub: string
       { href: "/household", label: "Household", sub: "Shared records and requests", icon: "home2" },
       { href: "/journal", label: "Journal", sub: "Today's entry and notes", icon: "journal" },
       { href: "/martha", label: "What Martha knows", sub: "Teach her your habits", icon: "brain" },
+      { href: "/vault", label: "Vault", sub: "ID documents, behind Face ID", icon: "lock" },
     ],
   },
   { title: "", items: [{ href: "/settings", label: "Settings", sub: "Accounts, connections, theme", icon: "settings" }] },

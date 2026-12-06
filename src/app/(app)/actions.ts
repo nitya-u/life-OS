@@ -1,4 +1,5 @@
 "use server";
+import { delegateTaskTo } from "@/lib/life/delegate";
 import { revalidatePath } from "next/cache";
 import { after } from "next/server";
 import { renewOutlookSubscriptions } from "@/lib/microsoft/subscriptions";
@@ -16,7 +17,8 @@ export async function acceptTask(id: string) {
 }
 
 export async function delegateTask(id: string, personId: string) {
-  await (await db()).from("tasks").update({ status: "waiting", owner: "delegate", assignee_id: personId }).eq("id", id);
+  await db();
+  await delegateTaskTo(id, personId);
   revalidatePath("/", "layout");
 }
 

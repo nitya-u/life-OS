@@ -61,3 +61,6 @@ export function greeting(d = new Date()) {
 export function dayLabel(ymd: string, opts: Intl.DateTimeFormatOptions = { weekday: "long", day: "numeric", month: "long" }) {
   return new Intl.DateTimeFormat("en-IN", { timeZone: TZ, ...opts }).format(new Date(`${ymd}T12:00:00+05:30`));
 }
+
+/** Current time in ms; a named helper so render code reads clearly (server components render per request). */
+export const nowMs = () => Date.now();

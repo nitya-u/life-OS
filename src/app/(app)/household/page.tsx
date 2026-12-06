@@ -4,7 +4,7 @@ import { Loading } from "@/components/Loading";
 import { PageHeader, Section, Empty } from "@/components/ui/Page";
 import { Submit } from "@/components/ui/Submit";
 import { db } from "@/lib/life/data";
-import { money, since, ymdIST } from "@/lib/life/format";
+import { money, nowMs, since, ymdIST } from "@/lib/life/format";
 import { fmtDay } from "@/lib/time";
 import { addHouseholdItem, answerRequest } from "../life-actions";
 
@@ -93,7 +93,7 @@ async function HouseholdContent() {
           {items?.length ? (
             <ul>
               {items.map((i) => {
-                const soon = i.renews_on && new Date(i.renews_on).getTime() - Date.now() < 30 * 86_400_000;
+                const soon = i.renews_on && new Date(i.renews_on).getTime() - nowMs() < 30 * 86_400_000;
                 return (
                   <li key={i.id} className="row">
                     <span className="min-w-0 flex-1">

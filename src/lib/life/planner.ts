@@ -202,3 +202,23 @@ export async function scoreLastWeek(weekStart = addDays(weekStartIST(), -7)) {
   }
   return n;
 }
+
+/** A plain-words review of last week (plan vs actual, per lane) for Notion's Weekly reviews database. */
+export async function weeklyReviewText(weekStart = addDays(weekStartIST(), -7)) {
+  const db = adminClient();
+  const { data: plan } = await db.from("week_plans").select("id, summary").eq("week_start", weekStart).eq("status", "approved").order("version", { ascending: false }).limit(1).maybeSingle();
+  const { count: done } = await db.from("tasks").select("id", { count: "exact", head: true }).eq("status", "done").gte("completed_at", istInstant(weekStart, "00:00")).lt("completed_at", istInstant(addDays(weekStart, 7), "00:00"));
+  const lines = [`Week of ${weekStart}.`, `Tasks completed: ${done ?? 0}.`];
+  if (!plan) return { title: `Week of ${weekStart}`, body: [...lines, "No approved plan that week."].join("\n\n") };
+  const { data: blocks } = await db.from("plan_blocks").select("lane, outcome, starts_at, ends_at").eq("plan_id", plan.id);
+  const by = new Map<string, { kept: number; skipped: number; moved: number; hours: number }>();
+  for (const b of blocks ?? []) {
+    const r = by.get(b.lane) ?? { kept: 0, skipped: 0, moved: 0, hours: 0 };
+    if (b.outcome === "kept" || b.outcome === "skipped" || b.outcome === "moved") r[b.outcome as "kept" | "skipped" | "moved"]++;
+    if (b.outcome === "kept") r.hours += (new Date(b.ends_at).getTime() - new Date(b.starts_at).getTime()) / 3_600_000;
+    by.set(b.lane, r);
+  }
+  if (plan.summary) lines.push(`The plan: ${plan.summary}`);
+  for (const [lane, r] of by) lines.push(`${lane}: ${r.kept} kept (${Math.round(r.hours * 10) / 10}h), ${r.skipped} skipped, ${r.moved} moved.`);
+  return { title: `Week of ${weekStart}`, body: lines.join("\n\n") };
+}
