@@ -155,6 +155,10 @@ export default function Landing() {
           <span className="flex items-center gap-2.5 text-sm text-white/50">
             <Logo size={20} className="text-[#f3efe7]" />© 2026 Nitya Umat
           </span>
+          <nav aria-label="Legal" className="flex gap-6 text-sm text-white/50">
+            <Link href="/privacy" className="py-3 underline-offset-4 hover:text-white hover:underline">Privacy</Link>
+            <Link href="/terms" className="py-3 underline-offset-4 hover:text-white hover:underline">Terms</Link>
+          </nav>
           <SignInButton className={ghost}>Sign in</SignInButton>
         </div>
       </footer>
