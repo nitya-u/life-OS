@@ -118,3 +118,29 @@ export async function deleteVaultItem(id: string, via: Via) {
   await db.from("vault_items").delete().eq("id", id);
   await db.from("vault_access_log").insert({ item_id: null, action: "delete", via });
 }
+
+const MIME: Record<string, string> = { pdf: "application/pdf", jpg: "image/jpeg", jpeg: "image/jpeg", png: "image/png", heic: "image/heic", webp: "image/webp" };
+
+/** Stores a document scan encrypted (the bucket is private AND the bytes are sealed with the vault key). */
+export async function storeVaultFile(file: File): Promise<string> {
+  const ext = (file.name.split(".").pop() ?? "bin").toLowerCase().replace(/[^a-z0-9]/g, "");
+  if (!MIME[ext]) throw new Error("Scans must be PDF, JPG, PNG, HEIC or WEBP");
+  if (file.size > 10 * 1024 * 1024) throw new Error("Scans must be under 10 MB");
+  const sealed = sealVault(Buffer.from(await file.arrayBuffer()).toString("base64"));
+  const path = `${crypto.randomUUID()}.${ext}.enc`;
+  const { error } = await adminClient().storage.from("vault").upload(path, sealed, { contentType: "text/plain" });
+  if (error) throw new Error(`vault upload: ${error.message}`);
+  return path;
+}
+
+export async function readVaultFile(id: string, via: Via): Promise<{ bytes: Buffer; mime: string; name: string }> {
+  if (via === "mcp" || via === "voice") throw new Error("Vault documents are only shown inside Haven.");
+  const db = adminClient();
+  const { data: item } = await db.from("vault_items").select("title, file_path").eq("id", id).single();
+  if (!item?.file_path) throw new Error("No scan saved for this item");
+  const { data, error } = await db.storage.from("vault").download(item.file_path);
+  if (error || !data) throw new Error("Scan not found");
+  await db.from("vault_access_log").insert({ item_id: id, action: "view_file", via });
+  const ext = item.file_path.replace(/\.enc$/, "").split(".").pop() ?? "bin";
+  return { bytes: Buffer.from(openVault(await data.text()), "base64"), mime: MIME[ext] ?? "application/octet-stream", name: `${item.title}.${ext}` };
+}
