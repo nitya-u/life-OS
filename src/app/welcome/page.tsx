@@ -60,7 +60,7 @@ export default function Landing() {
           <Hero3D />
           <div className="wrap relative z-10 flex w-full flex-col justify-end pt-24 pb-[max(2.5rem,env(safe-area-inset-bottom))] min-[1024px]:justify-center min-[1024px]:pb-0">
             <div className="enter max-w-xl">
-              <p className="mb-4 text-sm tracking-[0.18em] text-white/55 uppercase">Meet {ASSISTANT}</p>
+              <p className="mb-4 text-sm tracking-[0.18em] text-white/55 uppercase">{APP_NAME} · Meet {ASSISTANT}</p>
               <h1 className="text-[clamp(2.6rem,9vw,5.6rem)] leading-[0.98] font-semibold tracking-[-0.035em]">
                 Everything I run, in one <em className="font-serif font-normal text-[#ffc98a] italic">quiet</em> place.
               </h1>
