@@ -1,6 +1,6 @@
 "use client";
 
-export type MarthaOpen = { prompt?: string; send?: boolean; mode?: "chat" | "discovery" | "teach" | "recalibrate" };
+export type MarthaOpen = { prompt?: string; send?: boolean; mode?: "chat" | "discovery" | "teach" | "recalibrate" | "health" };
 
 export function openMartha(detail: MarthaOpen = {}) {
   window.dispatchEvent(new CustomEvent<MarthaOpen>("martha:open", { detail }));

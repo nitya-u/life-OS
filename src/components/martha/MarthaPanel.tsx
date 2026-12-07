@@ -156,7 +156,7 @@ export function MarthaPanel({ endpoint = "/api/chat", name = "Martha", suggestio
             <div>
               <p className="text-sm font-semibold leading-tight">{name}</p>
               <p className="text-[11px] text-muted">
-                {mode === "discovery" ? "Getting to know your goals" : mode === "teach" ? "Teaching me how you work" : mode === "recalibrate" ? "Recalibrating priorities" : "Here whenever you need me"}
+                {mode === "discovery" ? "Getting to know your goals" : mode === "teach" ? "Teaching me how you work" : mode === "recalibrate" ? "Recalibrating priorities" : mode === "health" ? "Your health coach" : "Here whenever you need me"}
               </p>
             </div>
           </div>

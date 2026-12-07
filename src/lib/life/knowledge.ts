@@ -42,6 +42,14 @@ export async function knowledgeText(opts: { includePeople?: boolean } = {}) {
     for (const b of businesses.data) lines.push(`- ${b.slug} (${b.name})${b.priority ? ` priority ${b.priority}` : ""}${b.status ? `, ${b.status}` : ""}${b.focus ? `: focus "${b.focus}"` : ""}`);
   }
   if (ideal.data?.value) lines.push(`## Ideal week\n${JSON.stringify(ideal.data.value)}`);
+  const { data: fit } = await db.from("fitness_profile").select("goal_summary, calories_kcal, protein_g, water_ml, training_days, diet_style, constraints_note, confirmed_at").eq("id", 1).maybeSingle();
+  if (fit) {
+    lines.push(`## Fitness${fit.confirmed_at ? "" : " (draft from old notes: NOT confirmed by Nitya yet, ask him about his goals)"}`);
+    if (fit.goal_summary) lines.push(`Goals: ${fit.goal_summary}`);
+    lines.push(`Targets: ${fit.calories_kcal ?? "?"} kcal, ${fit.protein_g ?? "?"} g protein, ${fit.water_ml ?? "?"} ml water; training ${JSON.stringify(fit.training_days)}`);
+    if (fit.diet_style) lines.push(`Food: ${fit.diet_style}`);
+    if (fit.constraints_note) lines.push(`Constraints: ${fit.constraints_note}`);
+  }
   const active = (notes.data ?? []).filter((n) => !n.valid_until || n.valid_until >= today) as unknown as {
     id: string;
     kind: string;

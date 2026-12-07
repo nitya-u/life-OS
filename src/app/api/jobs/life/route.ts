@@ -5,6 +5,8 @@ import { reconcileOpenTasks } from "@/lib/life/reconcile";
 import { draftWeekPlan, scoreLastWeek, weeklyReviewText } from "@/lib/life/planner";
 import { writeWeeklyReview } from "@/lib/notion/sync";
 import { weekStartIST } from "@/lib/life/format";
+import { waterNudge } from "@/lib/health/nudges";
+import { writeHealthReview } from "@/lib/health/review";
 
 export const maxDuration = 300;
 
@@ -13,7 +15,8 @@ export const maxDuration = 300;
  *   ?job=triage   every 2 hours: classify new tasks, suggest delegation
  *   ?job=morning  07:45 IST: triage, then write the 8 AM brief
  *   ?job=reconcile  close open tasks that later email already resolved (also runs inside triage)
- *   ?job=weekly   Sunday 18:00 IST: score last week's plan, draft next week
+ *   ?job=weekly   Sunday 18:00 IST: score last week's plan, draft next week, health review
+ *   ?job=health   every 30 minutes: water reminders (sent only when due)
  */
 async function handle(req: Request) {
   if (!isCronAuthorized(req)) return NextResponse.json({ error: "unauthorized" }, { status: 401 });
@@ -24,6 +27,7 @@ async function handle(req: Request) {
     if (job === "triage" || job === "morning" || job === "reconcile") out.reconcile = await reconcileOpenTasks(job === "reconcile" ? 60 : 24, { recheckAll: new URL(req.url).searchParams.get("all") === "1" });
     if (job === "triage" || job === "morning") out.triage = await triageTasks();
     if (job === "morning") out.brief = !!(await writeBrief());
+    if (job === "health") out.water = await waterNudge();
     if (job === "weekly") {
       // Runs Sunday evening, so "this week" is the one that's ending.
       const ending = weekStartIST();
@@ -35,6 +39,11 @@ async function handle(req: Request) {
         out.review = await writeWeeklyReview(ending, r.title, r.body);
       } catch (e) {
         out.review_error = String((e as Error).message ?? e);
+      }
+      try {
+        out.health_review = (await writeHealthReview(ending, { notify: true })).headline;
+      } catch (e) {
+        out.health_review_error = String((e as Error).message ?? e);
       }
     }
     return NextResponse.json(out);

@@ -1,0 +1,55 @@
+import "server-only";
+import { generateVAPIDKeys, sendNotification, WebPushError } from "web-push";
+import { adminClient } from "../supabase/admin";
+import { decryptSecret, encryptSecret } from "../crypto";
+import { getState } from "../connectors/store";
+import { env } from "../env";
+
+type Vapid = { publicKey: string; privateKeyEnc: string };
+
+/**
+ * VAPID keys for Web Push. Made once on first use and kept in connector_state
+ * (private key encrypted with TOKEN_ENCRYPTION_KEY), so nothing needs adding in Vercel.
+ */
+async function vapid(): Promise<{ publicKey: string; privateKey: string }> {
+  const saved = await getState<Vapid>("push.vapid");
+  if (saved?.publicKey && saved.privateKeyEnc) return { publicKey: saved.publicKey, privateKey: decryptSecret(saved.privateKeyEnc) };
+  const k = generateVAPIDKeys();
+  // Insert only if absent: if another request raced us, its keys win and ours are dropped.
+  await adminClient()
+    .from("connector_state")
+    .upsert({ key: "push.vapid", value: { publicKey: k.publicKey, privateKeyEnc: encryptSecret(k.privateKey) } satisfies Vapid, updated_at: new Date().toISOString() }, { onConflict: "key", ignoreDuplicates: true });
+  const again = await getState<Vapid>("push.vapid");
+  return { publicKey: again!.publicKey, privateKey: decryptSecret(again!.privateKeyEnc) };
+}
+
+export const vapidPublicKey = async () => (await vapid()).publicKey;
+
+export type PushMessage = { title: string; body: string; url?: string; tag?: string; actions?: { action: string; title: string }[] };
+
+/** Sends to every subscribed device. Drops subscriptions the push service says are gone. */
+export async function sendPush(msg: PushMessage): Promise<{ sent: number; failed: number }> {
+  const db = adminClient();
+  const { data: subs } = await db.from("push_subscriptions").select("id, endpoint, keys, failures");
+  if (!subs?.length) return { sent: 0, failed: 0 };
+  const { publicKey, privateKey } = await vapid();
+  const vapidDetails = { subject: env.appBaseUrl().startsWith("https://") ? env.appBaseUrl() : "https://www.nityaumat.com", publicKey, privateKey };
+  let sent = 0;
+  let failed = 0;
+  await Promise.all(
+    subs.map(async (s) => {
+      try {
+        await sendNotification({ endpoint: s.endpoint, keys: s.keys as { p256dh: string; auth: string } }, JSON.stringify(msg), { vapidDetails, TTL: 60 * 60, urgency: "normal", topic: msg.tag?.slice(0, 32) });
+        sent++;
+        await db.from("push_subscriptions").update({ last_ok_at: new Date().toISOString(), failures: 0 }).eq("id", s.id);
+      } catch (e) {
+        failed++;
+        const code = e instanceof WebPushError ? e.statusCode : 0;
+        if (code === 404 || code === 410 || (s.failures ?? 0) >= 9) await db.from("push_subscriptions").delete().eq("id", s.id);
+        else await db.from("push_subscriptions").update({ failures: (s.failures ?? 0) + 1 }).eq("id", s.id);
+        console.error("push failed", code, String((e as Error).message ?? e).slice(0, 200));
+      }
+    }),
+  );
+  return { sent, failed };
+}

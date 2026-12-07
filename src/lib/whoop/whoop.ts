@@ -118,7 +118,11 @@ export async function syncWhoop(days = 3): Promise<{ days: number; workouts: num
     const day = whoopDay(c.start);
     dayOfCycle.set(c.id, day);
     const row = byDay.get(day) ?? { day };
-    if (c.score) row.day_strain = Math.round(c.score.strain * 10) / 10;
+    if (c.score) {
+      row.day_strain = Math.round(c.score.strain * 10) / 10;
+      // Whoop's kilojoules for the cycle = total energy burned that day (resting + active).
+      if (c.score.kilojoule) row.kcal_burned = Math.round(c.score.kilojoule / 4.184);
+    }
     byDay.set(day, row);
   }
   for (const r of recoveries) {
@@ -165,9 +169,25 @@ export async function syncWhoop(days = 3): Promise<{ days: number; workouts: num
     const { error } = await db.from("workouts").upsert(wRows, { onConflict: "external_id" });
     if (error) throw new Error(`workouts: ${error.message}`);
   }
+  await syncBodyWeight(token).catch((e) => console.error("whoop body", e));
   await db.from("connected_accounts").update({ last_synced_at: new Date().toISOString(), last_error: null }).eq("id", accountId);
   await setState("whoop.last", { at: Date.now() });
   return { days: rows.length, workouts: wRows.length };
+}
+
+/** Weight from Whoop's body measurement, saved as today's reading when it changed. */
+async function syncBodyWeight(token: string) {
+  const res = await fetchWithRetry(`${API}/v2/user/measurement/body`, { headers: { Authorization: `Bearer ${token}` } });
+  if (!res.ok) return;
+  const b = (await res.json()) as { height_meter?: number; weight_kilogram?: number };
+  if (!b.weight_kilogram) return;
+  const kg = Math.round(b.weight_kilogram * 10) / 10;
+  const db = adminClient();
+  const { data: last } = await db.from("body_metrics").select("weight_kg").not("weight_kg", "is", null).order("measured_on", { ascending: false }).order("created_at", { ascending: false }).limit(1).maybeSingle();
+  if (last?.weight_kg === kg) return;
+  const today = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Calcutta" }).format(new Date());
+  await db.from("body_metrics").delete().eq("measured_on", today).eq("source", "whoop");
+  await db.from("body_metrics").insert({ measured_on: today, weight_kg: kg, source: "whoop", notes: "From the weight in Whoop" });
 }
 
 /** Every 5-minute run would be too chatty for Whoop's 10k/day limit: sync hourly, plus on webhooks. */
