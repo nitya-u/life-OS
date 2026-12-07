@@ -11,12 +11,13 @@ import { dateOf, notion, notionConfigured, pageText, paragraphs, plain, text, ty
  *   Journal, Family & friends  — Nitya writes here; mirrored into Haven for search and coaching.
  *   Life admin, Meeting notes  — Haven writes here so it's browsable and editable in Notion.
  *   Weekly reviews             — Martha's weekly plan/review pages (filled by the planning layer).
- * Government numbers never go to Notion (they live only in the Haven vault).
+ *   Documents                  — passport, PAN, bank details and scans (Nitya's rule, 7 Dec 2026).
+ * Passwords, PINs, CVVs and OTPs never go anywhere.
  */
 type Db = { db: string; ds: string };
-export type NotionDbs = { root: string; journal: Db; people: Db; life_admin: Db; meetings: Db; reviews: Db };
+export type NotionDbs = { root: string; personal?: string; journal: Db; people: Db; life_admin: Db; meetings: Db; reviews: Db; documents: Db };
 
-const SCHEMAS: Record<Exclude<keyof NotionDbs, "root">, { title: string; emoji: string; properties: Record<string, unknown> }> = {
+const SCHEMAS: Record<Exclude<keyof NotionDbs, "root" | "personal">, { title: string; emoji: string; properties: Record<string, unknown> }> = {
   journal: {
     title: "Journal",
     emoji: "📓",
@@ -45,6 +46,19 @@ const SCHEMAS: Record<Exclude<keyof NotionDbs, "root">, { title: string; emoji: 
     emoji: "🗒️",
     properties: { Name: { title: {} }, Date: { date: {} }, Business: { select: {} }, "Google Doc": { url: {} } },
   },
+  documents: {
+    title: "Documents",
+    emoji: "🪪",
+    properties: {
+      Name: { title: {} },
+      Kind: { select: { options: ["passport", "pan", "aadhaar", "driving_licence", "voter_id", "bank_account", "insurance", "vehicle", "property", "tax", "other"].map((name) => ({ name })) } },
+      Holder: { rich_text: {} },
+      Number: { rich_text: {} },
+      Issued: { date: {} },
+      Expires: { date: {} },
+      Details: { rich_text: {} },
+    },
+  },
   reviews: {
     title: "Weekly reviews",
     emoji: "🧭",
@@ -62,7 +76,7 @@ async function findRootPage(): Promise<string> {
   return exact.id;
 }
 
-async function createDb(parent: string, key: Exclude<keyof NotionDbs, "root">): Promise<Db> {
+async function createDb(parent: string, key: Exclude<keyof NotionDbs, "root" | "personal">): Promise<Db> {
   const s = SCHEMAS[key];
   const created = await notion<{ id: string; data_sources?: { id: string }[] }>("/databases", {
     method: "POST",
@@ -79,11 +93,11 @@ export async function ensureNotion(): Promise<NotionDbs> {
   if (have && SCHEMA_KEYS.every((k) => have[k])) return have;
   const root = have?.root ?? (await findRootPage());
   const out = { ...(have ?? {}), root } as NotionDbs;
-  for (const k of SCHEMA_KEYS) if (!out[k]) out[k] = await createDb(root, k);
+  for (const k of SCHEMA_KEYS) if (!out[k]) out[k] = await createDb(k === "documents" ? (out.personal ?? root) : root, k);
   await setState("notion.dbs", out);
   return out;
 }
-const SCHEMA_KEYS = Object.keys(SCHEMAS) as Exclude<keyof NotionDbs, "root">[];
+const SCHEMA_KEYS = Object.keys(SCHEMAS) as Exclude<keyof NotionDbs, "root" | "personal">[];
 
 async function queryAll(ds: string, since?: string): Promise<NotionPage[]> {
   const pages: NotionPage[] = [];

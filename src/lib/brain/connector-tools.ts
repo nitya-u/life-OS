@@ -75,13 +75,13 @@ export const CONNECTOR_TOOLS: Anthropic.Beta.BetaToolUnion[] = [
   },
   {
     name: "vault_find",
-    description: "Find personal documents in Nitya's private vault (passport, PAN, Aadhaar, bank accounts, insurance...). Set reveal to true only when she asks for the actual number.",
+    description: "Find personal documents in the Documents database in Nitya's Notion (passport, PAN, Aadhaar, bank accounts, insurance...). Set reveal to true only when she asks for the actual number.",
     strict: true,
     input_schema: obj({ query: nstr, reveal_id: { ...nstr, description: "Item id to reveal the number for, or null" } }),
   },
   {
     name: "vault_save",
-    description: "Save a personal document number or details to the encrypted vault when Nitya shares one (passport, PAN, Aadhaar, bank account, licence, policy...). Never passwords, PINs, CVVs or one-time codes.",
+    description: "Save a personal document number or details to the Documents database in Nitya's Notion when she shares one (passport, PAN, Aadhaar, bank account, licence, policy...). Never passwords, PINs, CVVs or one-time codes.",
     strict: true,
     input_schema: obj({
       kind: { type: "string", enum: [...VAULT_KINDS] },
@@ -244,7 +244,7 @@ export async function runConnectorTool(name: string, input: Input, ctx: { via: V
       return JSON.stringify(await listVault((input.query as string | null) ?? undefined));
     }
     case "vault_save": {
-      if (ctx.via === "mcp") return "Saving to the vault only works inside Haven.";
+      if (ctx.via === "mcp") return "Saving documents only works inside Haven.";
       try {
         const saved = await saveVaultItem(
           {
@@ -257,7 +257,7 @@ export async function runConnectorTool(name: string, input: Input, ctx: { via: V
           },
           ctx.via,
         );
-        return `Saved "${saved.title}" to the vault${saved.number_hint ? ` (ending ${saved.number_hint})` : ""}${saved.expires_on ? `; I'll remind you before ${saved.expires_on}` : ""}.`;
+        return `Saved "${saved.title}" to Documents in Notion${saved.number_hint ? ` (ending ${saved.number_hint})` : ""}${saved.expires_on ? `; I'll remind you before ${saved.expires_on}` : ""}.`;
       } catch (e) {
         return String((e as Error).message);
       }

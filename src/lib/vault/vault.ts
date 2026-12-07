@@ -1,146 +1,142 @@
 import "server-only";
-import { createCipheriv, createDecipheriv, randomBytes } from "node:crypto";
 import { adminClient } from "../supabase/admin";
-import { env } from "../env";
+import { notion, plain, dateOf, text, type NotionPage } from "../notion/client";
+import { ensureNotion } from "../notion/sync";
 
 /**
- * Personal documents vault (Nitya's rule, 6 Dec 2026): government documents and numbers such as
- * passport and bank account numbers may be kept for quick access, encrypted with their own key
- * (VAULT_ENCRYPTION_KEY, separate from the OAuth token key). Never passwords, PINs, CVVs or OTPs.
+ * Personal documents (Nitya's rule, 7 Dec 2026): passport, PAN, bank details and scans are kept
+ * in Notion, in the "Documents" database Haven creates in her workspace. There is no separate
+ * encrypted vault for now. Passwords stay in Apple Passwords; passwords, PINs, CVVs and OTPs are
+ * never saved anywhere by Haven. Numbers are not read out on calls or shared over the Claude
+ * app connector; Nitya sees them in Haven or in Notion.
  */
 export const VAULT_KINDS = ["passport", "pan", "aadhaar", "driving_licence", "voter_id", "bank_account", "insurance", "vehicle", "property", "tax", "other"] as const;
 export type VaultKind = (typeof VAULT_KINDS)[number];
 
 const FORBIDDEN = /\b(password|passcode|pwd|pin|cvv|cvc|otp|one[- ]time|upi pin|mpin|net ?banking login)\b/i;
 
-export class VaultNotConfigured extends Error {
-  constructor() {
-    super("The vault isn't set up yet (VAULT_ENCRYPTION_KEY missing)");
-  }
-}
-
-function key(): Buffer {
-  const k = env.vaultEncryptionKey();
-  if (!k) throw new VaultNotConfigured();
-  const buf = Buffer.from(k, "base64");
-  if (buf.length !== 32) throw new Error("VAULT_ENCRYPTION_KEY must be 32 bytes, base64-encoded");
-  return buf;
-}
-
-export function sealVault(plain: string): string {
-  const iv = randomBytes(12);
-  const c = createCipheriv("aes-256-gcm", key(), iv);
-  const ct = Buffer.concat([c.update(plain, "utf8"), c.final()]);
-  return ["vv1", iv.toString("base64url"), c.getAuthTag().toString("base64url"), ct.toString("base64url")].join(".");
-}
-
-export function openVault(sealed: string): string {
-  const [v, iv, tag, ct] = sealed.split(".");
-  if (v !== "vv1") throw new Error("Unrecognised vault format");
-  const d = createDecipheriv("aes-256-gcm", key(), Buffer.from(iv, "base64url"));
-  d.setAuthTag(Buffer.from(tag, "base64url"));
-  return Buffer.concat([d.update(Buffer.from(ct, "base64url")), d.final()]).toString("utf8");
-}
-
 /** Refuses anything that looks like a password, PIN, CVV or one-time code. */
 export function assertAllowed(...texts: (string | null | undefined)[]) {
-  for (const t of texts) if (t && FORBIDDEN.test(t)) throw new Error("Passwords, PINs, CVVs and one-time codes never go in the vault. Keep those in your password manager.");
+  for (const t of texts) if (t && FORBIDDEN.test(t)) throw new Error("Passwords, PINs, CVVs and one-time codes are never saved. Keep those in Apple Passwords.");
 }
 
 export type Via = "app" | "chat" | "mcp" | "voice";
 
-export async function saveVaultItem(input: {
-  kind: VaultKind;
-  title: string;
-  holder?: string | null;
-  number?: string | null;
-  details?: string | null;
-  issued_on?: string | null;
-  expires_on?: string | null;
-  file_path?: string | null;
-}, via: Via) {
-  assertAllowed(input.title, input.details);
-  const number = input.number?.replace(/\s+/g, " ").trim() || null;
-  const row = {
-    kind: input.kind,
-    title: input.title,
-    holder: input.holder ?? null,
-    number_enc: number ? sealVault(number) : null,
-    number_hint: number ? number.replace(/[\s-]/g, "").slice(-4) : null,
-    details_enc: input.details ? sealVault(input.details) : null,
-    issued_on: input.issued_on ?? null,
-    expires_on: input.expires_on ?? null,
-    file_path: input.file_path ?? null,
-  };
-  const db = adminClient();
-  const { data, error } = await db.from("vault_items").insert(row).select("id, title, number_hint, expires_on").single();
-  if (error) throw new Error(`vault: ${error.message}`);
-  await db.from("vault_access_log").insert({ item_id: data.id, action: "create", via });
-  // Expiring documents get a renewal reminder in life admin (no numbers there).
-  if (row.expires_on) {
-    await db.from("life_admin").insert({ title: `${input.title} renewal`, category: "identity", kept_in: "Haven vault", renews_on: row.expires_on, remind_days_before: 90 });
-  }
-  return data;
+async function log(action: string, pageId: string | null, via: Via) {
+  await adminClient().from("vault_access_log").insert({ item_id: null, action: pageId ? `${action}:${pageId}` : action, via });
 }
 
-/** Lists items without numbers (safe anywhere). */
-export async function listVault(query?: string) {
-  let q = adminClient().from("vault_items").select("id, kind, title, holder, number_hint, issued_on, expires_on, file_path").order("title");
-  if (query) q = q.or(`title.ilike.%${query.replace(/[%,()]/g, "")}%,kind.ilike.%${query.replace(/[%,()]/g, "")}%,holder.ilike.%${query.replace(/[%,()]/g, "")}%`);
-  const { data } = await q;
-  return data ?? [];
-}
+const hint = (n: string | null) => (n ? n.replace(/[\s-]/g, "").slice(-4) : null);
 
-/** Decrypts one item's number/details. Only in Haven itself (app or chat), never over the Claude connector or a call. */
-export async function revealVaultItem(id: string, via: Via) {
-  if (via === "mcp" || via === "voice") throw new Error("Vault numbers are only shown inside Haven. Open the vault in the app.");
-  const db = adminClient();
-  const { data, error } = await db.from("vault_items").select("*").eq("id", id).single();
-  if (error || !data) throw new Error("Not found");
-  await db.from("vault_access_log").insert({ item_id: id, action: "reveal", via });
+type Doc = { id: string; kind: string; title: string; holder: string | null; number: string | null; details: string | null; issued_on: string | null; expires_on: string | null; url: string };
+
+function fromPage(p: NotionPage): Doc {
+  const pr = p.properties;
   return {
-    id: data.id,
-    kind: data.kind,
-    title: data.title,
-    holder: data.holder,
-    number: data.number_enc ? openVault(data.number_enc) : null,
-    details: data.details_enc ? openVault(data.details_enc) : null,
-    issued_on: data.issued_on,
-    expires_on: data.expires_on,
-    file_path: data.file_path,
+    id: p.id,
+    kind: plain(pr.Kind) || "other",
+    title: plain(pr.Name),
+    holder: plain(pr.Holder) || null,
+    number: plain(pr.Number) || null,
+    details: plain(pr.Details) || null,
+    issued_on: dateOf(pr.Issued),
+    expires_on: dateOf(pr.Expires),
+    url: p.url,
   };
 }
 
-export async function deleteVaultItem(id: string, via: Via) {
-  const db = adminClient();
-  const { data } = await db.from("vault_items").select("file_path").eq("id", id).single();
-  if (data?.file_path) await db.storage.from("vault").remove([data.file_path]);
-  await db.from("vault_items").delete().eq("id", id);
-  await db.from("vault_access_log").insert({ item_id: null, action: "delete", via });
-}
-
-const MIME: Record<string, string> = { pdf: "application/pdf", jpg: "image/jpeg", jpeg: "image/jpeg", png: "image/png", heic: "image/heic", webp: "image/webp" };
-
-/** Stores a document scan encrypted (the bucket is private AND the bytes are sealed with the vault key). */
+/** Uploads a scan to Notion (single-part, under 20 MB) and returns the file upload id to attach. */
 export async function storeVaultFile(file: File): Promise<string> {
-  const ext = (file.name.split(".").pop() ?? "bin").toLowerCase().replace(/[^a-z0-9]/g, "");
-  if (!MIME[ext]) throw new Error("Scans must be PDF, JPG, PNG, HEIC or WEBP");
-  if (file.size > 10 * 1024 * 1024) throw new Error("Scans must be under 10 MB");
-  const sealed = sealVault(Buffer.from(await file.arrayBuffer()).toString("base64"));
-  const path = `${crypto.randomUUID()}.${ext}.enc`;
-  const { error } = await adminClient().storage.from("vault").upload(path, sealed, { contentType: "text/plain" });
-  if (error) throw new Error(`vault upload: ${error.message}`);
-  return path;
+  const ext = (file.name.split(".").pop() ?? "").toLowerCase();
+  if (!["pdf", "jpg", "jpeg", "png", "heic", "webp"].includes(ext)) throw new Error("Scans must be PDF, JPG, PNG, HEIC or WEBP");
+  if (file.size > 20 * 1024 * 1024) throw new Error("Scans must be under 20 MB");
+  const up = await notion<{ id: string; upload_url: string }>("/file_uploads", { method: "POST", body: { filename: file.name, content_type: file.type || undefined } });
+  const form = new FormData();
+  form.set("file", file, file.name);
+  const res = await fetch(up.upload_url, { method: "POST", headers: { Authorization: `Bearer ${process.env.NOTION_TOKEN}`, "Notion-Version": "2025-09-03" }, body: form });
+  if (!res.ok) throw new Error(`Notion upload ${res.status}: ${(await res.text()).slice(0, 200)}`);
+  return `notion-upload:${up.id}`;
 }
 
+export async function saveVaultItem(
+  input: { kind: VaultKind; title: string; holder?: string | null; number?: string | null; details?: string | null; issued_on?: string | null; expires_on?: string | null; file_path?: string | null },
+  via: Via,
+) {
+  assertAllowed(input.title, input.details);
+  const dbs = await ensureNotion();
+  const number = input.number?.replace(/\s+/g, " ").trim() || null;
+  const date = (d?: string | null) => (d ? { date: { start: d } } : { date: null });
+  const uploadId = input.file_path?.startsWith("notion-upload:") ? input.file_path.slice("notion-upload:".length) : null;
+  const page = await notion<NotionPage>("/pages", {
+    method: "POST",
+    body: {
+      parent: { type: "data_source_id", data_source_id: dbs.documents.ds },
+      properties: {
+        Name: { title: text(input.title) },
+        Kind: { select: { name: input.kind } },
+        Holder: { rich_text: text(input.holder ?? "") },
+        Number: { rich_text: text(number ?? "") },
+        Details: { rich_text: text(input.details ?? "") },
+        Issued: date(input.issued_on),
+        Expires: date(input.expires_on),
+      },
+      ...(uploadId ? { children: [{ object: "block", type: "file", file: { type: "file_upload", file_upload: { id: uploadId } } }] } : {}),
+    },
+  });
+  await log("create", page.id, via);
+  // Expiring documents get a renewal reminder in life admin (no numbers there).
+  if (input.expires_on) {
+    await adminClient().from("life_admin").insert({ title: `${input.title} renewal`, category: "identity", kept_in: "Notion > Documents", renews_on: input.expires_on, remind_days_before: 90 });
+  }
+  return { id: page.id, title: input.title, number_hint: hint(number), expires_on: input.expires_on ?? null };
+}
+
+async function allDocs(): Promise<Doc[]> {
+  const dbs = await ensureNotion();
+  const out: Doc[] = [];
+  let cursor: string | undefined;
+  do {
+    const r = await notion<{ results: NotionPage[]; next_cursor: string | null }>(`/data_sources/${dbs.documents.ds}/query`, { method: "POST", body: { page_size: 100, start_cursor: cursor } });
+    out.push(...r.results.filter((p) => !p.in_trash && !p.archived).map(fromPage));
+    cursor = r.next_cursor ?? undefined;
+  } while (cursor);
+  return out;
+}
+
+/** Lists documents without their numbers (safe anywhere): last 4 characters only. */
+export async function listVault(query?: string) {
+  const q = query?.toLowerCase().trim();
+  return (await allDocs())
+    .filter((d) => !q || [d.title, d.kind, d.holder ?? ""].some((s) => s.toLowerCase().includes(q)))
+    .sort((a, b) => a.title.localeCompare(b.title))
+    .map((d) => ({ id: d.id, kind: d.kind, title: d.title, holder: d.holder, number_hint: hint(d.number), issued_on: d.issued_on, expires_on: d.expires_on, file_path: d.url }));
+}
+
+/** A document's full number and details. In Haven (app or chat) only, never read out on a call or sent to the Claude app. */
+export async function revealVaultItem(id: string, via: Via) {
+  if (via === "mcp" || via === "voice") throw new Error("Document numbers are only shown inside Haven or Notion.");
+  const d = fromPage(await notion<NotionPage>(`/pages/${id}`));
+  await log("reveal", id, via);
+  return { id: d.id, kind: d.kind, title: d.title, holder: d.holder, number: d.number, details: d.details, issued_on: d.issued_on, expires_on: d.expires_on, file_path: d.url };
+}
+
+/** Moves the Notion page to trash (Nitya can restore it from Notion for 30 days). */
+export async function deleteVaultItem(id: string, via: Via) {
+  await notion(`/pages/${id}`, { method: "PATCH", body: { in_trash: true } });
+  await log("delete", id, via);
+}
+
+/** The first scan attached to a document page. */
 export async function readVaultFile(id: string, via: Via): Promise<{ bytes: Buffer; mime: string; name: string }> {
-  if (via === "mcp" || via === "voice") throw new Error("Vault documents are only shown inside Haven.");
-  const db = adminClient();
-  const { data: item } = await db.from("vault_items").select("title, file_path").eq("id", id).single();
-  if (!item?.file_path) throw new Error("No scan saved for this item");
-  const { data, error } = await db.storage.from("vault").download(item.file_path);
-  if (error || !data) throw new Error("Scan not found");
-  await db.from("vault_access_log").insert({ item_id: id, action: "view_file", via });
-  const ext = item.file_path.replace(/\.enc$/, "").split(".").pop() ?? "bin";
-  return { bytes: Buffer.from(openVault(await data.text()), "base64"), mime: MIME[ext] ?? "application/octet-stream", name: `${item.title}.${ext}` };
+  if (via === "mcp" || via === "voice") throw new Error("Scans are only shown inside Haven or Notion.");
+  const page = fromPage(await notion<NotionPage>(`/pages/${id}`));
+  const blocks = await notion<{ results: { type: string; [k: string]: unknown }[] }>(`/blocks/${id}/children?page_size=100`);
+  const fileBlock = blocks.results.find((b) => ["file", "pdf", "image"].includes(b.type));
+  const f = fileBlock?.[fileBlock.type] as { type: string; file?: { url: string }; external?: { url: string }; name?: string } | undefined;
+  const url = f?.file?.url ?? f?.external?.url;
+  if (!url) throw new Error("No scan attached to this document");
+  const res = await fetch(url);
+  if (!res.ok) throw new Error("Couldn't download the scan from Notion");
+  await log("view_file", id, via);
+  return { bytes: Buffer.from(await res.arrayBuffer()), mime: res.headers.get("content-type") ?? "application/octet-stream", name: f?.name ?? `${page.title}` };
 }

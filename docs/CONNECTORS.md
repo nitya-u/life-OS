@@ -17,7 +17,6 @@ plus webhooks for near-instant updates.
 | Whoop | `WHOOP_CLIENT_ID`, `WHOOP_CLIENT_SECRET` | `/api/whoop/connect` | `/api/webhooks/whoop` |
 | Gemini meeting notes | none (uses the Google accounts' Drive scope) | automatic | none (polled) |
 | Voice | `ELEVENLABS_API_KEY`, `ELEVENLABS_AGENT_ID`, `VOICE_LLM_SECRET` (+ `ELEVENLABS_PHONE_NUMBER_ID`, `NITYA_PHONE` for calls) | app: `/api/voice/session` | ElevenLabs calls `/api/voice/llm/v1/chat/completions` |
-| Vault | `VAULT_ENCRYPTION_KEY` | none | none |
 | Claude app | none | add `https://www.nityaumat.com/api/mcp` as a custom connector | none |
 
 ## ClickUp
@@ -59,10 +58,11 @@ Copy Client ID/Secret into Vercel, then Settings > Connect Whoop. 30 days are ba
    `ELEVENLABS_PHONE_NUMBER_ID`, and Nitya's mobile (E.164, e.g. +91...) into `NITYA_PHONE`.
 Martha never reads vault numbers aloud.
 
-## Vault
-Set `VAULT_ENCRYPTION_KEY` (separate from the token key). Numbers and scans are encrypted with it
-before they reach the database or storage; every reveal is logged. Not available over the Claude
-app connector or calls. API: `GET/POST /api/vault`, `GET/DELETE /api/vault/:id`, `GET /api/vault/:id/file`.
+## Personal documents
+Passport, PAN, bank details and scans are saved in the **Documents** database in Notion (Nitya, 7 Dec
+2026); Haven creates it under Personal Life on first use. Passwords stay in Apple Passwords; passwords,
+PINs, CVVs and OTPs are refused. Numbers are not read out on calls or returned over the Claude app
+connector. API: `GET/POST /api/vault`, `GET/DELETE /api/vault/:id`, `GET /api/vault/:id/file`.
 
 ## Approving outgoing messages
 Martha's drafts live in `outbound_messages`. `POST /api/outbound/:id {action: "send" | "discard", body?}`
