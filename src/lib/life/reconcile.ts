@@ -81,11 +81,15 @@ export async function reconcileOpenTasks(limit = 24, opts: { recheckAll?: boolea
   if (!opts.recheckAll) q = q.or(`reconciled_at.is.null,reconciled_at.lt.${new Date(Date.now() - 6 * 3_600_000).toISOString()}`);
   const { data: tasks } = await q;
   let closed = 0;
+  const log: { title: string; candidates: number; verdict: string }[] = [];
   const batch: { task: Task; ref: string; msgs: Msg[] }[] = [];
   for (const t of (tasks ?? []) as Task[]) {
     const msgs = await laterMessages(t);
     if (msgs.length) batch.push({ task: t, ref: `T${batch.length + 1}`, msgs });
-    else await db.from("tasks").update({ reconciled_at: new Date().toISOString() }).eq("id", t.id);
+    else {
+      log.push({ title: t.title, candidates: 0, verdict: "no later mail" });
+      await db.from("tasks").update({ reconciled_at: new Date().toISOString() }).eq("id", t.id);
+    }
   }
   for (let i = 0; i < batch.length; i += 6) {
     const chunk = batch.slice(i, i + 6);
@@ -98,9 +102,11 @@ export async function reconcileOpenTasks(limit = 24, opts: { recheckAll?: boolea
       messages: [{ role: "user", content: chunk.map((c) => render(c.task, c.ref, c.msgs)).join("\n\n") }],
     });
     const verdicts = response.parsed_output?.verdicts ?? [];
+    if (!response.parsed_output) console.error("reconcile: no parsed output", response.stop_reason, JSON.stringify(response.content).slice(0, 500));
     const now = new Date().toISOString();
     for (const c of chunk) {
-      const v = verdicts.find((x) => x.task_ref.trim().toUpperCase() === c.ref);
+      const v = verdicts.find((x) => x.task_ref.replace(/[^a-z0-9]/gi, "").toUpperCase() === c.ref);
+      log.push({ title: c.task.title, candidates: c.msgs.length, verdict: !response.parsed_output ? `no output (${response.stop_reason})` : !v ? "no verdict" : v.resolved ? `closed: ${v.evidence}` : "still open" });
       if (v?.resolved) {
         closed++;
         await db
@@ -112,5 +118,6 @@ export async function reconcileOpenTasks(limit = 24, opts: { recheckAll?: boolea
       }
     }
   }
-  return { checked: tasks?.length ?? 0, closed };
+  console.log("reconcile", JSON.stringify(log));
+  return { checked: tasks?.length ?? 0, closed, log };
 }

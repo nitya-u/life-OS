@@ -21,7 +21,7 @@ async function handle(req: Request) {
   const out: Record<string, unknown> = { job };
   try {
     // Close tasks that later mail already resolved, before sorting what's left.
-    if (job === "triage" || job === "morning" || job === "reconcile") out.reconcile = await reconcileOpenTasks(job === "reconcile" ? 60 : 24);
+    if (job === "triage" || job === "morning" || job === "reconcile") out.reconcile = await reconcileOpenTasks(job === "reconcile" ? 60 : 24, { recheckAll: new URL(req.url).searchParams.get("all") === "1" });
     if (job === "triage" || job === "morning") out.triage = await triageTasks();
     if (job === "morning") out.brief = !!(await writeBrief());
     if (job === "weekly") {
