@@ -38,8 +38,8 @@ Nitya only after she taps Send.
 
 ## Notion
 1. notion.so/profile/integrations > New integration (Internal) in Nitya's new workspace. Copy the secret into `NOTION_TOKEN`.
-2. Create a page called **Haven**, then ••• > Connections > add the integration.
-3. Within 10 minutes Martha creates: Journal, Family & friends, Life admin, Meeting notes, Weekly reviews.
+2. Share the six space pages (Haven, Compass & Goals, Businesses, Personal Life, Health, Money) with the integration: ••• > Connections.
+3. The workspace already has Journal, Family & friends, Life admin, Meeting notes and Weekly reviews (built 7 Dec). Their ids are seeded into `connector_state` key `notion.dbs` (see /mnt/project-files/life-os/notion/notion-workspace.md); without that seed Martha would create new ones under the "Haven" page.
 4. Optional (instant sync): integration > Webhooks > URL `https://www.nityaumat.com/api/webhooks/notion`;
    the verification token appears on Haven's connections status; paste it back into Notion.
 Government numbers never go to Notion.
