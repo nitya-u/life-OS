@@ -26,14 +26,14 @@ export const ACTION_TOOLS: Anthropic.Beta.BetaToolUnion[] = [
   {
     name: "send_draft",
     description:
-      "Send a message drafted with draft_message. ONLY after you have read the draft back to Nitya (who it goes to and what it says) and her latest reply clearly says to send it.",
+      "Send a message drafted with draft_message. ONLY after you have read the draft back to Nitya (who it goes to and what it says) and his latest reply clearly says to send it.",
     strict: true,
     input_schema: obj({ draft_id: str }),
   },
   {
     name: "calendar_change",
     description:
-      "Create, move or cancel a calendar event on any of Nitya's calendars. Get event_id from the calendar tool. Times are IST as YYYY-MM-DDTHH:MM. For move, give the new start (end keeps the same length if null). For create, account_email picks the calendar (null = personal). Invitees get updates. ONLY after reading the change back and hearing her yes.",
+      "Create, move or cancel a calendar event on any of Nitya's calendars. Get event_id from the calendar tool. Times are IST as YYYY-MM-DDTHH:MM. For move, give the new start (end keeps the same length if null). For create, account_email picks the calendar (null = personal). Invitees get updates. ONLY after reading the change back and hearing his yes.",
     strict: true,
     input_schema: obj({
       action: { type: "string", enum: ["create", "move", "cancel"] },
@@ -48,7 +48,7 @@ export const ACTION_TOOLS: Anthropic.Beta.BetaToolUnion[] = [
   {
     name: "call_person",
     description:
-      "Phone someone (e.g. Rahela, Nitya's wife) from Haven's number. Martha introduces herself as calling for Nitya, delivers the message, answers only about it, and notes their reply for Nitya. Give phone with country code if you have it, else null to use the saved number. ONLY after reading back who and the exact message and hearing her yes.",
+      "Phone someone (e.g. Rahela, Nitya's wife) from Haven's number. Martha introduces herself as calling for Nitya, delivers the message, answers only about it, and notes their reply for Nitya. Give phone with country code if you have it, else null to use the saved number. ONLY after reading back who and the exact message and hearing his yes.",
     strict: true,
     input_schema: obj({ name: str, phone: nstr, message: str }),
   },
@@ -175,14 +175,14 @@ async function callPerson(input: Record<string, unknown>): Promise<string> {
   const digits = phone.replace(/[^\d+]/g, "");
   const e164 = digits.startsWith("+") ? digits : digits.length === 10 ? `+91${digits}` : `+${digits}`;
   if (match && input.phone && match.phone !== e164) await db.from("people").update({ phone: e164 }).eq("id", match.id);
-  const first = (match?.name ?? name).split(" ")[0];
   const message = String(input.message).trim();
   const key = `voice.relay.${last10(e164)}`;
   // A retried request must not ring them twice.
   const prev = await getState<Relay>(key);
   if (prev && prev.message === message && Date.now() - prev.at < 2 * 60_000) return `Already calling ${prev.name} with that message.`;
   await setState(key, { name: match?.name ?? name, message, at: Date.now() } satisfies Relay);
-  await callNumber(e164, `Hi ${first}, this is Martha, calling for Nitya. ${message}`);
+  // No first-message override (the agent must allow overrides for that); the relay prompt delivers it.
+  await callNumber(e164);
   return `Calling ${match?.name ?? name} now. I'll give the message and note anything they say back for Nitya.`;
 }
 

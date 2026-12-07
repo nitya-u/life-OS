@@ -24,7 +24,7 @@ const VerdictSchema = z.object({
 const SYSTEM = `You check whether Nitya's open tasks were already handled, using emails that arrived AFTER each task was created.
 Mark a task resolved only with clear evidence about the same thing (same payee, product, invoice, period or deliverable):
 - a payment receipt, "payment received", "thank you for your payment", a successful charge, a renewal or subscription confirmation;
-- an outbound reply from Nitya (or her team, on shared inboxes) that did what was asked;
+- an outbound reply from Nitya (or his team, on shared inboxes) that did what was asked;
 - the other party confirming it's done, cancelled or no longer needed.
 Examples that ARE resolved: a "payment failed", "confirm your payment", "subscription paused" or "invoice due" task from a vendor, followed by that vendor's receipt or "payment successful" for the same plan or amount; a "send X the deck" task followed by Nitya's email attaching it.
 A newer reminder, a newer failure, or an invoice for a later period means it is still open. A different period (November vs October) is a different task. If the evidence is only suggestive, leave it open.`;

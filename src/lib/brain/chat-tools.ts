@@ -33,7 +33,7 @@ export const CHAT_TOOLS: Anthropic.Beta.BetaToolUnion[] = [
   },
   {
     name: "log_meal",
-    description: "Log something Nitya ate. Estimate calories and macros when she doesn't give them.",
+    description: "Log something Nitya ate. Estimate calories and macros when he doesn't give them.",
     strict: true,
     input_schema: obj({ description: str, est_calories: nnum, protein_g: nnum, carbs_g: nnum, fat_g: nnum }),
   },

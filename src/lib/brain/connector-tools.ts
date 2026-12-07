@@ -75,13 +75,13 @@ export const CONNECTOR_TOOLS: Anthropic.Beta.BetaToolUnion[] = [
   },
   {
     name: "vault_find",
-    description: "Find personal documents in the Documents database in Nitya's Notion (passport, PAN, Aadhaar, bank accounts, insurance...). Set reveal to true only when she asks for the actual number.",
+    description: "Find personal documents in the Documents database in Nitya's Notion (passport, PAN, Aadhaar, bank accounts, insurance...). Set reveal to true only when he asks for the actual number.",
     strict: true,
     input_schema: obj({ query: nstr, reveal_id: { ...nstr, description: "Item id to reveal the number for, or null" } }),
   },
   {
     name: "vault_save",
-    description: "Save a personal document number or details to the Documents database in Nitya's Notion when she shares one (passport, PAN, Aadhaar, bank account, licence, policy...). Never passwords, PINs, CVVs or one-time codes.",
+    description: "Save a personal document number or details to the Documents database in Nitya's Notion when he shares one (passport, PAN, Aadhaar, bank account, licence, policy...). Never passwords, PINs, CVVs or one-time codes.",
     strict: true,
     input_schema: obj({
       kind: { type: "string", enum: [...VAULT_KINDS] },
