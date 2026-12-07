@@ -51,6 +51,6 @@ export async function connectionStatus(): Promise<ConnectorStatus[]> {
     ),
     build("whoop", "Whoop", "Recovery, sleep, strain and workouts", "whoop", ["WHOOP_CLIENT_ID", "WHOOP_CLIENT_SECRET"], "/api/whoop/connect"),
     build("voice", "Voice and calls", "Talk to Martha in the app; Martha can ring your phone", null, ["ELEVENLABS_API_KEY", "ELEVENLABS_AGENT_ID", "VOICE_LLM_SECRET"], null),
-    build("vault", "Document vault", "Passport, PAN, bank details and scans, encrypted", null, ["VAULT_ENCRYPTION_KEY"], null),
+    build("vault", "Personal documents", "Passport, PAN, bank details and scans, kept in Notion > Documents", null, ["NOTION_TOKEN"], null),
   ];
 }
