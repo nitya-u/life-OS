@@ -239,3 +239,10 @@ describe("relay calls", () => {
     expect(relayHistory(r, []).at(-1)).toEqual({ role: "user", content: "(silence)" });
   });
 });
+
+describe("slack chat formatting", () => {
+  it("turns Claude markdown into Slack mrkdwn", async () => {
+    const { toMrkdwn } = await import("../src/lib/slack/slack");
+    expect(toMrkdwn("**Today**\n- [Doc](https://x.y/z)\n## Plan")).toBe("*Today*\n• <https://x.y/z|Doc>\n*Plan*");
+  });
+});

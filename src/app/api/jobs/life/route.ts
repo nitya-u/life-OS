@@ -1,3 +1,4 @@
+import { notifyNitya } from "@/lib/notify";
 import { NextResponse } from "next/server";
 import { isCronAuthorized } from "@/lib/jobs/auth";
 import { triageTasks, writeBrief } from "@/lib/life/triage";
@@ -26,7 +27,14 @@ async function handle(req: Request) {
     // Close tasks that later mail already resolved, before sorting what's left.
     if (job === "triage" || job === "morning" || job === "reconcile") out.reconcile = await reconcileOpenTasks(job === "reconcile" ? 60 : 24, { recheckAll: new URL(req.url).searchParams.get("all") === "1" });
     if (job === "triage" || job === "morning") out.triage = await triageTasks();
-    if (job === "morning") out.brief = !!(await writeBrief());
+    if (job === "morning") {
+      const brief = await writeBrief();
+      out.brief = !!brief;
+      if (brief) {
+        const body = [brief.headline, `Focus: ${brief.focus}`, brief.protect.length ? `Protect: ${brief.protect.join(", ")}` : "", brief.note ?? ""].filter(Boolean).join("\n");
+        out.briefSent = await notifyNitya({ title: "Good morning", body, url: "/", tag: "brief" }).catch(() => null);
+      }
+    }
     if (job === "health") out.water = await waterNudge();
     if (job === "weekly") {
       // Runs Sunday evening, so "this week" is the one that's ending.
