@@ -10,6 +10,7 @@ import { sha256, isAllowedRedirect } from "../src/lib/mcp/oauth";
 import { signConnectorState, verifyConnectorState, hmacHex, safeEqual } from "../src/lib/connectors/store";
 import { toMarthaHistory } from "../src/lib/voice/history";
 import { plain, paragraphs } from "../src/lib/notion/client";
+import { pageTitle, propertyLines, blockLine } from "../src/lib/notion/index-all";
 
 const businesses = [
   { id: "1", slug: "social-sherpa", name: "Social Sherpa" },
@@ -203,5 +204,24 @@ describe("tool schemas", () => {
     expect(bad).toEqual([]);
     expect(ALL_TOOLS.filter((t) => "strict" in t && t.strict).length).toBeLessThanOrEqual(20);
     expect(new Set(ALL_TOOLS.map((t) => ("name" in t ? t.name : ""))).size).toBe(ALL_TOOLS.length);
+  });
+});
+
+describe("notion workspace indexing", () => {
+  it("reads titles, row properties and block lines", () => {
+    expect(pageTitle({ properties: { Name: { type: "title", title: [{ plain_text: "Compass" }] } } })).toBe("Compass");
+    expect(
+      propertyLines({
+        Name: { type: "title", title: [{ plain_text: "x" }] },
+        Kind: { type: "select", select: { name: "Insurance" } },
+        Due: { type: "date", date: { start: "2027-06-30" } },
+        Empty: { type: "rich_text", rich_text: [] },
+      } as never),
+    ).toEqual(["Kind: Insurance", "Due: 2027-06-30"]);
+    expect(blockLine({ id: "1", type: "heading_2", heading_2: { rich_text: [{ plain_text: "Goals" }] } })).toBe("## Goals");
+    expect(blockLine({ id: "2", type: "to_do", to_do: { rich_text: [{ plain_text: "Gym" }], checked: true } })).toBe("- [x] Gym");
+    expect(blockLine({ id: "3", type: "table_row", table_row: { cells: [[{ plain_text: "a" }], [{ plain_text: "b" }]] } })).toBe("a | b");
+    expect(blockLine({ id: "4", type: "child_page", child_page: { title: "Health" } })).toBe("[Page: Health]");
+    expect(blockLine({ id: "5", type: "divider", divider: {} })).toBe("");
   });
 });
