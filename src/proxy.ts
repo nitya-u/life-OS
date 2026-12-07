@@ -2,7 +2,7 @@ import { NextResponse, type NextRequest } from "next/server";
 import { createServerClient } from "@supabase/ssr";
 
 const PARTNER = ["/p", "/api/partner"];
-const PUBLIC = ["/login", "/auth/", "/privacy", "/terms", "/api/jobs", "/api/webhooks", "/api/mcp", "/.well-known", "/api/voice/llm", "/api/voice/call", "/manifest.webmanifest", "/sw.js", "/icon"];
+const PUBLIC = ["/login", "/auth/", "/privacy", "/terms", "/api/jobs", "/api/webhooks", "/api/widget", "/api/mcp", "/.well-known", "/api/voice/llm", "/api/voice/call", "/manifest.webmanifest", "/sw.js", "/icon"];
 
 /** Refreshes the Supabase session cookie and sends signed-out visitors to /login. */
 export async function proxy(request: NextRequest) {

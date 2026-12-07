@@ -98,6 +98,15 @@ export function MarthaPanel({ endpoint = "/api/chat", name = "Martha", suggestio
     return () => window.removeEventListener("martha:open", onOpen);
   }, [send, mode]);
 
+  // Deep link from the iPhone widgets (or anywhere): ?martha=1 opens this panel on arrival.
+  useEffect(() => {
+    const url = new URL(window.location.href);
+    if (url.searchParams.get("martha") !== "1") return;
+    url.searchParams.delete("martha");
+    window.history.replaceState(null, "", url.pathname + url.search + url.hash);
+    window.dispatchEvent(new CustomEvent<MarthaOpen>("martha:open", { detail: {} }));
+  }, []);
+
   useEffect(() => {
     function onKey(e: KeyboardEvent) {
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {

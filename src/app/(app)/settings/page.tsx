@@ -7,6 +7,9 @@ import { serverClient } from "@/lib/supabase/server";
 import { connectionStatus, type ConnectorStatus } from "@/lib/connections/status";
 import { addBusiness, addPerson, addSharedMailbox } from "../actions";
 import { invitePartner, removePartner } from "../life-actions";
+import { PairIphone } from "@/components/settings/PairIphone";
+import { listDevices } from "@/lib/widget/devices";
+import { unpairIphone } from "./iphone-actions";
 
 const STATE: Record<ConnectorStatus["state"], { label: string; cls: string }> = {
   connected: { label: "Connected", cls: "text-good" },
@@ -20,12 +23,13 @@ const fmt = (iso: string | null) => (iso ? new Date(iso).toLocaleString("en-IN",
 async function SettingsContent({ searchParams }: PageProps<"/settings">) {
   const params = await searchParams;
   const db = await serverClient();
-  const [{ data: businesses }, { data: accounts }, { data: people }, { data: household }, connectors] = await Promise.all([
+  const [{ data: businesses }, { data: accounts }, { data: people }, { data: household }, connectors, iphones] = await Promise.all([
     db.from("businesses").select("id, slug, name, domains").order("name"),
     db.from("connected_accounts").select("id, provider, mailbox_type, external_account_id, status, last_synced_at, last_error, businesses(name)").in("provider", ["google", "microsoft"]).order("created_at"),
     db.from("people").select("id, name, emails, role, businesses(name)").order("name"),
     db.from("household_members").select("id, email, name, role, user_id, active").eq("role", "partner").eq("active", true),
     connectionStatus().catch(() => [] as ConnectorStatus[]),
+    listDevices().catch(() => []),
   ]);
   const msUsers = (accounts ?? []).filter((a) => a.provider === "microsoft" && a.mailbox_type === "user");
   const others = connectors.filter((c) => c.key !== "google" && c.key !== "microsoft");
@@ -118,6 +122,28 @@ async function SettingsContent({ searchParams }: PageProps<"/settings">) {
               </li>
             ))}
           </ul>
+        </Section>
+
+        <Section title="iPhone app and widgets">
+          <p className="text-sm text-muted">Pair the Haven iPhone app to get home-screen and lock-screen widgets: what&apos;s next, who&apos;s waiting on you, recovery, water and a tap to talk to Martha.</p>
+          {iphones.length > 0 && (
+            <ul className="my-3 divide-y divide-line">
+              {iphones.map((d) => (
+                <li key={d.id} className="flex items-center justify-between gap-2 py-2">
+                  <span className="text-sm">
+                    {d.name}
+                    <span className="ml-2 text-xs text-faint">last seen {fmt(d.last_seen_at)}</span>
+                  </span>
+                  <form action={unpairIphone.bind(null, d.id)}>
+                    <button className="btn-quiet btn-sm">Unpair</button>
+                  </form>
+                </li>
+              ))}
+            </ul>
+          )}
+          <div className="mt-3">
+            <PairIphone />
+          </div>
         </Section>
 
         <Section title="Your wife's Haven">

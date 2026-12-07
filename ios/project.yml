@@ -1,0 +1,86 @@
+# Generates Haven.xcodeproj. On a Mac: `brew install xcodegen` once, then `xcodegen` in this folder.
+# Your Team ID and bundle id live in Signing.xcconfig (edit that file, not this one).
+name: Haven
+configFiles:
+  Debug: Signing.xcconfig
+  Release: Signing.xcconfig
+options:
+  deploymentTarget:
+    iOS: "17.0"
+  createIntermediateGroups: true
+settings:
+  base:
+    MARKETING_VERSION: "1.0"
+    CURRENT_PROJECT_VERSION: "1"
+    SWIFT_VERSION: "5.0"
+    CODE_SIGN_STYLE: Automatic
+    TARGETED_DEVICE_FAMILY: "1"
+    ENABLE_PREVIEWS: YES
+targets:
+  Haven:
+    type: application
+    platform: iOS
+    sources:
+      - Haven
+      - Shared
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: $(APP_BUNDLE_ID)
+        PRODUCT_NAME: Haven
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
+    info:
+      path: Haven/Info.plist
+      properties:
+        CFBundleDisplayName: Haven
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        HavenAppGroup: group.$(APP_BUNDLE_ID)
+        HavenBaseURL: $(HAVEN_BASE_URL)
+        CFBundleURLTypes:
+          - CFBundleURLName: $(APP_BUNDLE_ID)
+            CFBundleURLSchemes: [haven]
+        NSMicrophoneUsageDescription: Hold the mic to talk to Martha.
+        NSCameraUsageDescription: Snap a receipt or document for Martha.
+        NSPhotoLibraryUsageDescription: Attach a photo or document for Martha.
+        UILaunchScreen:
+          UIColorName: LaunchBackground
+        UIApplicationSupportsIndirectInputEvents: true
+        UISupportedInterfaceOrientations:
+          - UIInterfaceOrientationPortrait
+          - UIInterfaceOrientationLandscapeLeft
+          - UIInterfaceOrientationLandscapeRight
+    entitlements:
+      path: Haven/Haven.entitlements
+      properties:
+        com.apple.security.application-groups:
+          - group.$(APP_BUNDLE_ID)
+    dependencies:
+      - target: HavenWidgets
+  HavenWidgets:
+    type: app-extension
+    platform: iOS
+    sources:
+      - HavenWidgets
+      - Shared
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: $(APP_BUNDLE_ID).widgets
+        PRODUCT_NAME: HavenWidgets
+        ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
+        ASSETCATALOG_COMPILER_WIDGET_BACKGROUND_COLOR_NAME: WidgetBackground
+    info:
+      path: HavenWidgets/Info.plist
+      properties:
+        CFBundleDisplayName: Haven
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        HavenAppGroup: group.$(APP_BUNDLE_ID)
+        HavenBaseURL: $(HAVEN_BASE_URL)
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.widgetkit-extension
+    entitlements:
+      path: HavenWidgets/HavenWidgets.entitlements
+      properties:
+        com.apple.security.application-groups:
+          - group.$(APP_BUNDLE_ID)

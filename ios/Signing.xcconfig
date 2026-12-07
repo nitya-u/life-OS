@@ -1,0 +1,7 @@
+// The only file you need to edit before building.
+// DEVELOPMENT_TEAM: your 10-character Team ID (developer.apple.com → Account → Membership details).
+DEVELOPMENT_TEAM =
+// Any reverse-domain id you own; the widgets get ".widgets" added and the App Group is "group." + this.
+APP_BUNDLE_ID = com.nityaumat.haven
+// Where Haven lives. The pairing link can override it on the phone.
+HAVEN_BASE_URL = https:/$()/www.nityaumat.com
