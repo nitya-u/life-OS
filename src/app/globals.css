@@ -138,12 +138,12 @@ body {
 .lane-family { --lane: var(--family); }
 .lane-admin { --lane: var(--admin); }
 /* A calendar block: tinted, with a thin lane-coloured edge, like Notion Calendar. */
-.block {
+.cal-block {
   background: color-mix(in srgb, var(--lane, var(--admin)) 14%, var(--raised));
   border-left: 2px solid var(--lane, var(--admin));
   @apply rounded-md px-2 py-1 text-xs leading-tight text-ink;
 }
-.block.draft {
+.cal-block.draft {
   background: transparent;
   border: 1px dashed color-mix(in srgb, var(--lane, var(--admin)) 70%, transparent);
   border-left-width: 2px;

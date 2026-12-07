@@ -171,7 +171,7 @@ export function DayList({ items, empty = "Nothing scheduled." }: { items: Timeli
         return (
           <li key={`${i.kind}-${i.id}`} className={`grid grid-cols-[52px_minmax(0,1fr)] items-start gap-2 lane-${i.lane} ${past ? "opacity-50" : ""}`}>
             <span className={`pt-1 text-right text-[11px] tabular-nums ${live ? "font-semibold text-ink" : "text-muted"}`}>{fmtTime(i.starts_at)}</span>
-            <div className={`block ${i.kind === "block" ? "draft" : ""}`}>
+            <div className={`cal-block ${i.kind === "block" ? "draft" : ""}`}>
               <p className="truncate text-[13px]">{i.title}</p>
               <p className="truncate text-[11px] text-muted">
                 {fmtTime(i.starts_at)}–{fmtTime(i.ends_at)}
