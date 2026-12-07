@@ -80,7 +80,21 @@ async function embedBatch(limit: number): Promise<number> {
     .limit(limit);
   if (error) throw error;
   if (!data?.length) return 0;
-  const vectors = await embed(data.map((d) => d.content));
+  let vectors: number[][];
+  try {
+    vectors = await embed(data.map((d) => d.content));
+  } catch {
+    // The edge function runs out of CPU on several long chunks at once (546
+    // WORKER_RESOURCE_LIMIT): retry one at a time, then a shortened copy.
+    vectors = [];
+    for (const d of data) {
+      try {
+        vectors.push((await embed([d.content]))[0]);
+      } catch {
+        vectors.push((await embed([d.content.slice(0, 700)]))[0]);
+      }
+    }
+  }
   await Promise.all(
     data.map((d, i) =>
       db.from("search_chunks").update({ embedding: JSON.stringify(vectors[i]) }).eq("id", d.id),
