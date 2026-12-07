@@ -115,6 +115,9 @@ export async function sendOutbound(id: string): Promise<{ status: string; detail
   if (!o) throw new Error("Message not found");
   if (o.status === "sent") return { status: "sent", detail: "Already sent" };
   if (o.status === "discarded") throw new Error("This draft was discarded");
+  // Claim it first, so a repeated request (double tap, a voice retry) can't send it twice.
+  const { data: claimed } = await db.from("outbound_messages").update({ status: "approved" }).eq("id", id).in("status", ["draft", "failed"]).select("id");
+  if (!claimed?.length) return { status: o.status, detail: "Already being sent" };
   try {
     let detail: string;
     let link: string | undefined;

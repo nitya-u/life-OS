@@ -38,26 +38,36 @@ export async function runMartha(history: MarthaTurn[], opts: { via: Via; onText?
   const messages = [...history];
   const last = messages[messages.length - 1];
   if (last?.role === "user" && typeof last.content === "string") messages[messages.length - 1] = { role: "user", content: `${await contextLine()}\n\n${last.content}` };
-  const system = opts.via === "voice" ? MARTHA + VOICE : MARTHA;
+  const voice = opts.via === "voice";
+  // Cache the long, stable part (tools + persona) so each turn starts fast.
+  const system: Anthropic.Beta.BetaTextBlockParam[] = [{ type: "text", text: voice ? MARTHA + VOICE : MARTHA, cache_control: { type: "ephemeral" } }];
+  const t0 = Date.now();
+  let firstText = 0;
   let spoken = "";
   for (let i = 0; i < (opts.maxSteps ?? 6); i++) {
     const stream = claude().beta.messages.stream({
-      model: env.claudeModel(),
-      max_tokens: opts.via === "voice" ? 1024 : 4096,
+      model: voice ? env.voiceModel() : env.claudeModel(),
+      max_tokens: voice ? 1024 : 4096,
       ...FALLBACK,
       output_config: { effort: "low" },
       system,
       tools: ALL_TOOLS,
       messages,
     });
-    if (opts.onText) stream.on("text", (t) => opts.onText!(t));
+    stream.on("text", (t) => {
+      if (!firstText) firstText = Date.now() - t0;
+      opts.onText?.(t);
+    });
     const response = await stream.finalMessage();
     if (response.stop_reason === "refusal") return spoken + "I can't help with that one.";
     const text = response.content.filter((b): b is Anthropic.Beta.BetaTextBlock => b.type === "text").map((b) => b.text).join("");
     spoken += text;
     messages.push({ role: "assistant", content: response.content });
     const calls = response.content.filter((b): b is Anthropic.Beta.BetaToolUseBlock => b.type === "tool_use");
-    if (response.stop_reason !== "tool_use" || !calls.length) return spoken.trim() || "Done.";
+    if (response.stop_reason !== "tool_use" || !calls.length) {
+      if (voice) console.log("martha-voice", JSON.stringify({ firstTextMs: firstText, totalMs: Date.now() - t0, steps: i + 1 }));
+      return spoken.trim() || "Done.";
+    }
     if (text && opts.onText) opts.onText(" ");
     const results = await Promise.all(
       calls.map(async (c): Promise<Anthropic.Beta.BetaToolResultBlockParam> => {

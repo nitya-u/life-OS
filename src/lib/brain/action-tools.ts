@@ -6,7 +6,7 @@ import { clientForAccount } from "../google/oauth";
 import { graph } from "../microsoft/graph";
 import { sendOutbound } from "../outbound/send";
 import { callNumber } from "../voice/elevenlabs";
-import { setState } from "../connectors/store";
+import { getState, setState } from "../connectors/store";
 import { last10 } from "../voice/history";
 import type { Via } from "../vault/vault";
 
@@ -86,6 +86,11 @@ async function calendarChange(input: Record<string, unknown>): Promise<string> {
     const acct = input.account_email ? accts?.[0] : (accts ?? []).find((a) => (a.businesses as unknown as { slug: string } | null)?.slug === "personal" && a.provider === "google") ?? accts?.[0];
     if (!acct) return "I couldn't find that calendar account.";
     const invites = ((input.invite_emails as string[] | null) ?? []).filter((e) => e.includes("@"));
+    const dupKey = `calendar.lastCreate`;
+    const sig = `${acct.id}|${input.title}|${startIso}`;
+    const last = await getState<{ sig: string; at: number }>(dupKey);
+    if (last && last.sig === sig && Date.now() - last.at < 2 * 60_000) return `"${input.title}" is already on the calendar.`;
+    await setState(dupKey, { sig, at: Date.now() });
     if (acct.provider === "google") {
       const cal = google.calendar({ version: "v3", auth: await clientForAccount(acct.id) });
       await cal.events.insert({
@@ -172,7 +177,11 @@ async function callPerson(input: Record<string, unknown>): Promise<string> {
   if (match && input.phone && match.phone !== e164) await db.from("people").update({ phone: e164 }).eq("id", match.id);
   const first = (match?.name ?? name).split(" ")[0];
   const message = String(input.message).trim();
-  await setState(`voice.relay.${last10(e164)}`, { name: match?.name ?? name, message, at: Date.now() } satisfies Relay);
+  const key = `voice.relay.${last10(e164)}`;
+  // A retried request must not ring them twice.
+  const prev = await getState<Relay>(key);
+  if (prev && prev.message === message && Date.now() - prev.at < 2 * 60_000) return `Already calling ${prev.name} with that message.`;
+  await setState(key, { name: match?.name ?? name, message, at: Date.now() } satisfies Relay);
   await callNumber(e164, `Hi ${first}, this is Martha, calling for Nitya. ${message}`);
   return `Calling ${match?.name ?? name} now. I'll give the message and note anything they say back for Nitya.`;
 }
