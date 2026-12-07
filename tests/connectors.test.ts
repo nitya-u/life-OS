@@ -134,3 +134,14 @@ describe("Notion helpers", () => {
     expect(blocks.every((b) => b.paragraph.rich_text[0].text.content.length <= 1900)).toBe(true);
   });
 });
+
+import { voiceCallerAllowed } from "../src/lib/voice/history";
+describe("voice caller check", () => {
+  const sys = (caller: string, called: string) => [{ role: "system" as const, content: `Caller: ${caller}\nCalled: ${called}` }];
+  const me = "+919812345678";
+  it("allows Nitya calling in", () => expect(voiceCallerAllowed(sys("+919812345678", "+15551234567"), me)).toBe(true));
+  it("allows Martha calling Nitya", () => expect(voiceCallerAllowed(sys("+15551234567", "09812345678"), me)).toBe(true));
+  it("refuses strangers", () => expect(voiceCallerAllowed(sys("+14155550000", "+15551234567"), me)).toBe(false));
+  it("allows in-app voice with no numbers", () => expect(voiceCallerAllowed(sys("None", ""), me)).toBe(true));
+  it("refuses when the agent prompt lacks the lines", () => expect(voiceCallerAllowed([{ role: "system", content: "hi" }], me)).toBe(false));
+});

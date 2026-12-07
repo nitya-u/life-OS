@@ -19,3 +19,30 @@ export function toMarthaHistory(messages: OaiMessage[]): MarthaTurn[] {
   return out;
 }
 
+
+const digits = (s: string | undefined) => {
+  const d = (s ?? "").replace(/\D/g, "");
+  return d.length >= 7 ? d : "";
+};
+
+/**
+ * Who may talk to Martha by voice. The ElevenLabs agent's system prompt must carry
+ *   Caller: {{system__caller_id}}
+ *   Called: {{system__called_number}}
+ * Phone calls are allowed only when one side is Nitya's own number (her calling in, or Martha
+ * calling her). In-app voice has no phone numbers and is already behind her login.
+ * If the lines are missing we refuse, so a misconfigured agent can't leak anything.
+ */
+export function voiceCallerAllowed(messages: OaiMessage[], nityaPhone: string | undefined): boolean {
+  const sys = messages.filter((m) => m.role === "system").map((m) => flat(m.content)).join("\n");
+  const caller = sys.match(/^\s*Caller:\s*(.*)$/im);
+  const called = sys.match(/^\s*Called:\s*(.*)$/im);
+  if (!caller || !called) return false;
+  const a = digits(caller[1]);
+  const b = digits(called[1]);
+  if (!a && !b) return true;
+  const me = digits(nityaPhone);
+  if (!me) return false;
+  const same = (x: string) => !!x && (x.endsWith(me.slice(-10)) || me.endsWith(x.slice(-10)));
+  return same(a) || same(b);
+}

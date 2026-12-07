@@ -1,6 +1,6 @@
 import { safeEqual } from "@/lib/connectors/store";
 import { runMartha } from "@/lib/brain/martha";
-import { toMarthaHistory, type OaiMessage } from "@/lib/voice/history";
+import { toMarthaHistory, voiceCallerAllowed, type OaiMessage } from "@/lib/voice/history";
 
 export const maxDuration = 120;
 
@@ -22,14 +22,17 @@ export async function POST(req: Request, ctx: { params: Promise<{ path: string[]
   const { path } = await ctx.params;
   if (path.join("/").replace(/^v1\//, "") !== "chat/completions") return Response.json({ error: { message: "not found" } }, { status: 404 });
   const body = (await req.json()) as { messages: OaiMessage[]; stream?: boolean; model?: string };
+  const allowed = voiceCallerAllowed(body.messages ?? [], process.env.NITYA_PHONE);
   const history = toMarthaHistory(body.messages ?? []);
   if (!history.length || history[history.length - 1].role !== "user") history.push({ role: "user", content: "(silence)" });
   const id = `chatcmpl-${crypto.randomUUID()}`;
   const created = Math.floor(Date.now() / 1000);
   const model = body.model ?? "martha";
 
+  const PRIVATE = "Sorry, this is a private line. Goodbye.";
+
   if (!body.stream) {
-    const text = await runMartha(history, { via: "voice" });
+    const text = allowed ? await runMartha(history, { via: "voice" }) : PRIVATE;
     return Response.json({ id, object: "chat.completion", created, model, choices: [{ index: 0, message: { role: "assistant", content: text }, finish_reason: "stop" }] });
   }
 
@@ -40,7 +43,8 @@ export async function POST(req: Request, ctx: { params: Promise<{ path: string[]
         controller.enqueue(enc.encode(`data: ${JSON.stringify({ id, object: "chat.completion.chunk", created, model, choices: [{ index: 0, delta, finish_reason: finish }] })}\n\n`));
       send({ role: "assistant" });
       try {
-        await runMartha(history, { via: "voice", onText: (t) => send({ content: t }) });
+        if (!allowed) send({ content: PRIVATE });
+        else await runMartha(history, { via: "voice", onText: (t) => send({ content: t }) });
       } catch {
         send({ content: "Sorry, I lost my train of thought. Could you say that again? " });
       }
