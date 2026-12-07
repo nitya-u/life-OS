@@ -5,7 +5,7 @@ import { env } from "./env";
 
 type ChunkSource =
   | "messages" | "threads" | "tasks" | "journal_entries" | "meals" | "workouts"
-  | "life_admin" | "people" | "calendar_events" | "expenses";
+  | "life_admin" | "people" | "calendar_events" | "expenses" | "notion_pages";
 
 /** ~1,600 characters keeps each chunk inside gte-small's 512-token window. */
 export function chunkText(text: string, size = 1600, overlap = 200): string[] {
@@ -80,7 +80,21 @@ async function embedBatch(limit: number): Promise<number> {
     .limit(limit);
   if (error) throw error;
   if (!data?.length) return 0;
-  const vectors = await embed(data.map((d) => d.content));
+  let vectors: number[][];
+  try {
+    vectors = await embed(data.map((d) => d.content));
+  } catch {
+    // The edge function runs out of CPU on several long chunks at once (546
+    // WORKER_RESOURCE_LIMIT): retry one at a time, then a shortened copy.
+    vectors = [];
+    for (const d of data) {
+      try {
+        vectors.push((await embed([d.content]))[0]);
+      } catch {
+        vectors.push((await embed([d.content.slice(0, 700)]))[0]);
+      }
+    }
+  }
   await Promise.all(
     data.map((d, i) =>
       db.from("search_chunks").update({ embedding: JSON.stringify(vectors[i]) }).eq("id", d.id),
@@ -89,7 +103,7 @@ async function embedBatch(limit: number): Promise<number> {
   return data.length;
 }
 
-export async function searchEverything(query: string, opts: { limit?: number; businessId?: string } = {}) {
+export async function searchEverything(query: string, opts: { limit?: number; businessId?: string; tables?: string[] } = {}) {
   const db = adminClient();
   let queryEmbedding: string | null = null;
   try {
@@ -102,6 +116,7 @@ export async function searchEverything(query: string, opts: { limit?: number; bu
     query_embedding: queryEmbedding,
     match_count: opts.limit ?? 8,
     filter_business: opts.businessId ?? null,
+    filter_tables: opts.tables ?? null,
   });
   if (error) throw error;
   return data as { source_table: string; source_id: string; content: string; occurred_at: string | null; score: number }[];

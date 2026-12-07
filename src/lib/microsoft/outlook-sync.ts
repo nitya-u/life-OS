@@ -10,7 +10,7 @@ type MsAccount = CaptureAccount & {
 };
 
 const FOLDERS = ["inbox", "sentitems"] as const;
-const BACKFILL_DAYS = 14;
+const BACKFILL_DAYS = 7; // last week only (Nitya, 7 Dec)
 const MAX_CONVERSATIONS_PER_RUN = 60;
 const SELECT =
   "id,conversationId,subject,from,toRecipients,ccRecipients,receivedDateTime,sentDateTime,bodyPreview,uniqueBody,body,internetMessageHeaders,categories,isDraft";

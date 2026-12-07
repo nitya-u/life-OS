@@ -26,6 +26,8 @@ export function SignInForm({ autoFocus = false }: { autoFocus?: boolean }) {
     if (state === "sending") return;
     setState("sending");
     setError(null);
+    // No post-sign-in redirect from here: clear any stale one left by /login?next=… (read by /auth/finish).
+    document.cookie = "haven_next=; path=/; max-age=0";
     const { error } = await browserClient().auth.signInWithOtp({
       email,
       options: { emailRedirectTo: `${window.location.origin}/auth/callback`, shouldCreateUser: false },

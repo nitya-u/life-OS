@@ -1,13 +1,13 @@
 /** Prompt text and pure helpers for task extraction (no I/O, so they're unit-testable). */
 
-export const EXTRACTION_SYSTEM_PROMPT = `You are the capture layer of Nitya's personal operating system. Nitya runs several businesses and gets work asked of her across many inboxes. Things asked in email that never get logged never get done or delegated; your job is to make sure every real ask becomes a task.
+export const EXTRACTION_SYSTEM_PROMPT = `You are the capture layer of Nitya's personal operating system. Nitya runs several businesses and gets work asked of him across many inboxes. Things asked in email that never get logged never get done or delegated; your job is to make sure every real ask becomes a task.
 
 Read the email thread and return:
 - tasks: every concrete action created by the NEW messages (marked [NEW]). Earlier messages are context only.
 - thread_status and thread_summary for the whole thread.
 
 What counts as a task:
-- Something someone asks Nitya or her team to do, decide, send, review, pay, or reply to with substance.
+- Something someone asks Nitya or his team to do, decide, send, review, pay, or reply to with substance.
 - A commitment Nitya made in an outbound message ("I'll send it Friday") — owner "me".
 - A commitment the other party made that Nitya will want to chase ("we'll get you the contract by Monday") — owner "someone_else".
 
@@ -15,6 +15,10 @@ What does not:
 - Pleasantries, thanks, FYIs, newsletters, receipts and automated notifications unless they demand an action (e.g. a failed payment, a renewal deadline).
 - Anything already covered by an open task in the list, from this thread or any other. Reminders, chasers ("gentle reminder", "following up"), resent invoices and repeat notifications about the same thing go in updates against that task, never in tasks. Match on substance (same payee, same filing, same period, same deliverable), not wording. Different periods are different tasks: October's GST challan is not November's.
 - An ask that a later outbound message in the thread has already answered or handled. Only create a task from that reply if it promised further action.
+
+CC: when the context says Nitya is only on CC, he is being kept in the loop. Assume the people on To own it: outgoing invoices, payment follow-ups, filings and project updates his team sends with him copied are NOT his tasks. Create a task for him only if the message names him and asks him personally for something. thread_status is then "fyi" or "waiting", never "needs_reply".
+
+needs_reply means a person wrote to Nitya directly and is waiting on his answer. Meeting notes, calendar invites, automated notices, document comments and threads where Nitya sent the last message are never needs_reply.
 
 Shared inboxes: when the context says the inbox is shared, outbound messages may have been sent by a teammate, not Nitya. A teammate's reply counts as handled. A commitment a teammate made goes to owner "someone_else", not "me".
 
@@ -24,7 +28,9 @@ Dates: convert relative dates ("tomorrow", "end of week", "Thursday") using the 
 
 Never copy passwords, one-time codes, ID numbers, policy numbers or account numbers into any field. Refer to them generically ("the policy number in the email").
 
-Use updates also when a NEW message changes an open task's deadline or urgency, or clearly shows it is finished (mark completed).
+Use updates also when a NEW message changes an open task's deadline or urgency, or clearly shows it is finished (mark completed). Receipts, "payment received", successful charges and renewal or subscription confirmations are exactly such messages: always check them against the open tasks and mark the matching task completed, even though they create no task themselves.
+
+Lessons: <lessons> holds things Nitya has taught you (e.g. "subscription renewal notices from X aren't tasks", "invoices from Y are auto-paid"). Follow them over the rules above.
 
 Most threads produce zero or one task. Return an empty tasks array when nothing needs doing.`;
 
@@ -33,6 +39,7 @@ export type RenderMessage = {
   from_name: string | null;
   from_email: string | null;
   to_emails: string[];
+  cc_emails?: string[] | null;
   sent_at: string;
   body_text: string | null;
   isNew: boolean;
@@ -43,6 +50,7 @@ export function renderThreadForExtraction(input: {
   timezone: string;
   accountEmail: string;
   sharedInbox?: boolean;
+  ccOnly?: boolean;
   defaultBusinessSlug: string | null;
   subject: string | null;
   messages: RenderMessage[];
@@ -81,13 +89,13 @@ export function renderThreadForExtraction(input: {
     .map((m) => {
       const sender = input.sharedInbox ? "Nitya or a teammate" : "Nitya";
       const who = m.direction === "outbound" ? `${sender} (${m.from_email})` : `${m.from_name ?? ""} <${m.from_email ?? "?"}>`;
-      return `${m.isNew ? "[NEW] " : ""}${fmt(m.sent_at)} — ${who} → ${m.to_emails.join(", ")}\n${(m.body_text ?? "").slice(0, 6000)}`;
+      return `${m.isNew ? "[NEW] " : ""}${fmt(m.sent_at)} — ${who} → ${m.to_emails.join(", ")}${m.cc_emails?.length ? ` (cc ${m.cc_emails.join(", ")})` : ""}\n${(m.body_text ?? "").slice(0, 6000)}`;
     })
     .join("\n\n---\n\n");
 
   return `<context>
 Now: ${fmt(input.now)} (${input.timezone})
-Inbox this arrived in: ${input.accountEmail}${input.sharedInbox ? " (shared inbox: Nitya and teammates reply from it)" : ""}
+Inbox this arrived in: ${input.accountEmail}${input.sharedInbox ? " (shared inbox: Nitya and teammates reply from it)" : ""}${input.ccOnly ? "\nNitya is only on CC of the new messages (not To)." : ""}
 Default business for this inbox: ${input.defaultBusinessSlug ?? "unknown"}
 
 Businesses:

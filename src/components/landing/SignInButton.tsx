@@ -42,7 +42,7 @@ export function SignInButton({ className, children }: { className?: string; chil
             </button>
           </div>
           <h2 className="mb-1 text-2xl font-semibold text-white">Welcome back</h2>
-          <p className="mb-6 text-sm text-white/60">Private to Nitya. Sign in with a one-time email link.</p>
+          <p className="mb-6 text-sm text-white/60">Sign in with a one-time email link.</p>
           <SignInForm />
         </div>
       </dialog>

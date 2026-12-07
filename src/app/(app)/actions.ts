@@ -1,4 +1,5 @@
 "use server";
+import { delegateTaskTo } from "@/lib/life/delegate";
 import { revalidatePath } from "next/cache";
 import { after } from "next/server";
 import { renewOutlookSubscriptions } from "@/lib/microsoft/subscriptions";
@@ -16,7 +17,8 @@ export async function acceptTask(id: string) {
 }
 
 export async function delegateTask(id: string, personId: string) {
-  await (await db()).from("tasks").update({ status: "waiting", owner: "delegate", assignee_id: personId }).eq("id", id);
+  await db();
+  await delegateTaskTo(id, personId);
   revalidatePath("/", "layout");
 }
 
@@ -26,7 +28,7 @@ export async function dismissTask(id: string) {
 }
 
 export async function completeTask(id: string) {
-  await (await db()).from("tasks").update({ status: "done", completed_at: new Date().toISOString() }).eq("id", id);
+  await (await db()).from("tasks").update({ status: "done", completed_at: new Date().toISOString(), closed_by: "me" }).eq("id", id);
   revalidatePath("/", "layout");
 }
 
@@ -98,4 +100,10 @@ export async function addSharedMailbox(form: FormData) {
     await runSync({ accountIds: [data.id], calendars: false });
   });
   revalidatePath("/settings");
+}
+
+/** Undo a close Martha made from a later email. */
+export async function reopenTask(id: string) {
+  await (await db()).from("tasks").update({ status: "todo", completed_at: null, closed_by: null, closed_reason: null }).eq("id", id);
+  revalidatePath("/", "layout");
 }

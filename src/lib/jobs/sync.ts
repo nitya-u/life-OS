@@ -8,7 +8,7 @@ import { renewOutlookSubscriptions } from "../microsoft/subscriptions";
 import { extractPending } from "../brain/extract";
 import { embedPending } from "../search-index";
 
-async function logRun<T>(job: string, accountId: string | null, fn: () => Promise<T>): Promise<T | { error: string }> {
+export async function logRun<T>(job: string, accountId: string | null, fn: () => Promise<T>): Promise<T | { error: string }> {
   const db = adminClient();
   const { data: run } = await db.from("sync_runs").insert({ job, account_id: accountId }).select("id").single();
   try {

@@ -1,7 +1,8 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { createServerClient } from "@supabase/ssr";
 
-const PUBLIC = ["/welcome", "/login", "/auth/", "/privacy", "/terms", "/api/jobs", "/api/webhooks", "/manifest.webmanifest", "/sw.js", "/icon"];
+const PARTNER = ["/p", "/api/partner"];
+const PUBLIC = ["/welcome", "/login", "/auth/", "/privacy", "/terms", "/api/jobs", "/api/webhooks", "/api/mcp", "/.well-known", "/api/voice/llm", "/api/voice/call", "/manifest.webmanifest", "/sw.js", "/icon"];
 
 /**
  * Refreshes the Supabase session cookie. Signed-out visitors see the public landing page at "/"
@@ -40,6 +41,12 @@ export async function proxy(request: NextRequest) {
       return landing;
     }
     return NextResponse.redirect(new URL("/login", request.url));
+  }
+  // Anyone signed in who isn't the owner (i.e. Nitya's wife) only gets the partner app.
+  const owner = (process.env.OWNER_EMAIL ?? "").toLowerCase();
+  if (data.user && owner && data.user.email?.toLowerCase() !== owner && !PUBLIC.some((p) => path.startsWith(p)) && !PARTNER.some((p) => path === p || path.startsWith(`${p}/`))) {
+    if (path.startsWith("/api/")) return NextResponse.json({ error: "forbidden" }, { status: 403 });
+    return NextResponse.redirect(new URL("/p", request.url));
   }
   return response;
 }

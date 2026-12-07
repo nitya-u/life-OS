@@ -1,0 +1,30 @@
+{
+  "display_information": {
+    "name": "Haven",
+    "description": "Martha, Nitya's assistant: reads DMs and mentions, drafts replies Nitya approves.",
+    "background_color": "#000000"
+  },
+  "features": {
+    "bot_user": { "display_name": "Martha", "always_online": false }
+  },
+  "oauth_config": {
+    "redirect_urls": ["https://www.nityaumat.com/api/slack/callback"],
+    "scopes": {
+      "bot": ["users:read", "users:read.email", "channels:read", "groups:read", "im:read", "mpim:read", "team:read"],
+      "user": [
+        "channels:history", "groups:history", "im:history", "mpim:history",
+        "channels:read", "groups:read", "im:read", "mpim:read",
+        "users:read", "users:read.email", "chat:write", "reactions:read", "search:read"
+      ]
+    }
+  },
+  "settings": {
+    "event_subscriptions": {
+      "request_url": "https://www.nityaumat.com/api/webhooks/slack",
+      "user_events": ["message.im", "message.mpim", "message.channels", "message.groups"]
+    },
+    "org_deploy_enabled": false,
+    "socket_mode_enabled": false,
+    "token_rotation_enabled": false
+  }
+}

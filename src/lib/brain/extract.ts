@@ -94,15 +94,34 @@ async function claimMessages(threadId: string): Promise<string[]> {
 }
 
 const OPEN_TASK_LIMIT = 120;
+/** Nitya (7 Dec): only mail from the last week becomes work; older work lives in ClickUp. */
+export const MAX_MAIL_AGE_DAYS = 7;
+const AUTOMATED_SENDER = /(no-?reply|noreply|mailer-daemon|notifications?@|billing@|gemini-notes@|comments-noreply@|calendar-notification@)/i;
+
+/** True when the account is only on CC (not To) of every new inbound message: someone keeping Nitya in the loop. */
+export function onlyCopied(account: string, msgs: { direction: string; to_emails: string[]; cc_emails?: string[] | null }[]): boolean {
+  const me = account.toLowerCase();
+  const inbound = msgs.filter((m) => m.direction !== "outbound");
+  if (!inbound.length || !me.includes("@")) return false;
+  return inbound.every((m) => !m.to_emails.some((e) => e.toLowerCase().includes(me)) && (m.cc_emails ?? []).some((e) => e.toLowerCase().includes(me)));
+}
+
+/** Rules the model's thread_status must obey: Nitya can't owe a reply to a robot, a meeting, his own last message or a CC. */
+export function settleThreadStatus(status: string, t: { source?: string | null; lastDirection?: string; lastFrom?: string | null; ccOnly: boolean }): string {
+  if (status !== "needs_reply") return status;
+  if (t.lastDirection === "outbound") return "waiting";
+  if (t.source === "meeting" || t.ccOnly || AUTOMATED_SENDER.test(t.lastFrom ?? "")) return "fyi";
+  return status;
+}
 
 export async function extractThread(threadId: string): Promise<number> {
   const db = adminClient();
   const claimed = await claimMessages(threadId);
   if (!claimed.length) return 0;
-  const [{ data: thread }, { data: messages }, { data: businesses }, { data: people }, { data: openTasks }] =
+  const [{ data: thread }, { data: messages }, { data: businesses }, { data: people }, { data: openTasks }, { data: lessons }] =
     await Promise.all([
-      db.from("threads").select("id, subject, business_id, account_id, connected_accounts(external_account_id, business_id, mailbox_type)").eq("id", threadId).single(),
-      db.from("messages").select("id, direction, from_name, from_email, to_emails, sent_at, body_text, extraction_status").eq("thread_id", threadId).order("sent_at", { ascending: true }),
+      db.from("threads").select("id, subject, source, business_id, account_id, connected_accounts(external_account_id, business_id, mailbox_type)").eq("id", threadId).single(),
+      db.from("messages").select("id, direction, from_name, from_email, to_emails, cc_emails, sent_at, body_text, extraction_status").eq("thread_id", threadId).order("sent_at", { ascending: true }),
       db.from("businesses").select("id, slug, name, description, domains").eq("active", true),
       db.from("people").select("id, name, emails, role, strengths, can_delegate_to, businesses(slug)").eq("can_delegate_to", true),
       // Every open task, not just this thread's: reminders often arrive as a fresh email.
@@ -112,9 +131,23 @@ export async function extractThread(threadId: string): Promise<number> {
         .not("status", "in", "(done,dropped)")
         .order("updated_at", { ascending: false })
         .limit(OPEN_TASK_LIMIT),
+      // What Nitya has taught Martha about what is and isn't a task.
+      db.from("martha_notes").select("body").eq("active", true).in("kind", ["preference", "habit", "pattern", "meaning"]).order("created_at", { ascending: false }).limit(40),
     ]);
   if (!thread || !messages?.length) return 0;
   const newIds = claimed;
+  const fresh = messages.filter((m) => newIds.includes(m.id));
+  const account0 = thread.connected_accounts as unknown as { external_account_id: string } | null;
+  const ccOnly = onlyCopied(account0?.external_account_id ?? "", fresh);
+  const last = messages[messages.length - 1];
+
+  // Old mail is context, not work: skip the model entirely.
+  const cutoff = Date.now() - MAX_MAIL_AGE_DAYS * 86_400_000;
+  if (fresh.every((m) => new Date(m.sent_at).getTime() < cutoff)) {
+    await db.from("messages").update({ extraction_status: "skipped", extracted_at: new Date().toISOString() }).in("id", newIds);
+    await db.from("threads").update({ status: "fyi" }).eq("id", threadId).eq("status", "needs_reply");
+    return 0;
+  }
 
   const account = thread.connected_accounts as unknown as { external_account_id: string; mailbox_type: string | null } | null;
   const userContent = renderThreadForExtraction({
@@ -122,6 +155,7 @@ export async function extractThread(threadId: string): Promise<number> {
     timezone: env.timezone,
     accountEmail: account?.external_account_id ?? "unknown",
     sharedInbox: account ? isSharedInbox(account.external_account_id, account.mailbox_type) : false,
+    ccOnly,
     defaultBusinessSlug: businesses?.find((b) => b.id === thread.business_id)?.slug ?? null,
     subject: thread.subject,
     messages: messages.slice(-8).map((m) => ({ ...m, isNew: newIds.includes(m.id) })),
@@ -149,7 +183,7 @@ export async function extractThread(threadId: string): Promise<number> {
     // Medium effort: matching a reminder to the right existing task needs some judgment.
     output_config: { effort: "medium", format: betaZodOutputFormat(ExtractionSchema) },
     system: EXTRACTION_SYSTEM_PROMPT,
-    messages: [{ role: "user", content: userContent }],
+    messages: [{ role: "user", content: lessons?.length ? `<lessons>\n${lessons.map((l) => `- ${l.body}`).join("\n")}\n</lessons>\n\n${userContent}` : userContent }],
   });
 
   if (response.stop_reason === "refusal" || !response.parsed_output) {
@@ -203,13 +237,14 @@ export async function extractThread(threadId: string): Promise<number> {
         details: [task.details, `${today}: ${u.note}`].filter(Boolean).join("\n"),
         ...(due ? { due_at: due } : {}),
         ...(u.priority && Number(u.priority) < task.priority ? { priority: Number(u.priority) } : {}),
-        ...(u.completed ? { status: "done" } : {}),
+        ...(u.completed ? { status: "done", completed_at: new Date().toISOString(), closed_by: "martha", closed_reason: u.note } : {}),
         related_thread_ids: [...related],
       })
       .eq("id", task.id);
   }
 
-  await db.from("threads").update({ status: result.thread_status, summary: result.thread_summary }).eq("id", threadId);
+  const status = settleThreadStatus(result.thread_status, { source: (thread as { source?: string }).source, lastDirection: last?.direction, lastFrom: last?.from_email, ccOnly });
+  await db.from("threads").update({ status, summary: result.thread_summary }).eq("id", threadId);
   await db
     .from("messages")
     .update({ extraction_status: "done", extracted_at: new Date().toISOString() })
