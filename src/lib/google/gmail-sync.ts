@@ -27,9 +27,30 @@ async function loadAccount(accountId: string): Promise<Account> {
   return data as Account;
 }
 
+function isQuotaError(err: unknown) {
+  const e = err as { code?: number; status?: number; message?: string };
+  const code = e.code ?? e.status;
+  return code === 429 || ((code === 403 || code === undefined) && /quota|rate ?limit/i.test(e.message ?? ""));
+}
+
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+/** Retries Gmail calls that hit the per-user quota, backing off for up to ~25s in total. */
+async function withBackoff<T>(fn: () => Promise<T>): Promise<T> {
+  const waits = [2000, 6000, 15000];
+  for (let i = 0; ; i++) {
+    try {
+      return await fn();
+    } catch (err) {
+      if (!isQuotaError(err) || i >= waits.length) throw err;
+      await sleep(waits[i]);
+    }
+  }
+}
+
 /** Fetches a full thread and stores any messages we haven't seen. Returns the count of new messages. */
 async function syncThread(gmail: gmail_v1.Gmail, account: Account, threadId: string, domains: string[]): Promise<number> {
-  const { data: thread } = await gmail.users.threads.get({ userId: "me", id: threadId, format: "full" });
+  const { data: thread } = await withBackoff(() => gmail.users.threads.get({ userId: "me", id: threadId, format: "full" }));
   const parsed = (thread.messages ?? []).map((m) => parseMessage(m, domains));
   return storeConversation(account, "gmail", threadId, parsed, { replaceParticipants: true });
 }
@@ -38,7 +59,7 @@ async function listThreadIds(gmail: gmail_v1.Gmail, q: string, max: number): Pro
   const ids = new Set<string>();
   let pageToken: string | undefined;
   do {
-    const { data } = await gmail.users.threads.list({ userId: "me", q, maxResults: 100, pageToken });
+    const { data } = await withBackoff(() => gmail.users.threads.list({ userId: "me", q, maxResults: 100, pageToken }));
     for (const t of data.threads ?? []) if (t.id) ids.add(t.id);
     pageToken = data.nextPageToken ?? undefined;
   } while (pageToken && ids.size < max);
@@ -52,12 +73,9 @@ async function changedThreadIds(gmail: gmail_v1.Gmail, startHistoryId: string) {
   let latest = startHistoryId;
   try {
     do {
-      const { data } = await gmail.users.history.list({
-        userId: "me",
-        startHistoryId,
-        historyTypes: ["messageAdded"],
-        pageToken,
-      });
+      const { data } = await withBackoff(() =>
+        gmail.users.history.list({ userId: "me", startHistoryId, historyTypes: ["messageAdded"], pageToken }),
+      );
       for (const h of data.history ?? [])
         for (const m of h.messagesAdded ?? []) if (m.message?.threadId) ids.add(m.message.threadId);
       if (data.historyId) latest = data.historyId;
@@ -70,7 +88,39 @@ async function changedThreadIds(gmail: gmail_v1.Gmail, startHistoryId: string) {
   return { ids: [...ids], latest };
 }
 
-export type GmailSyncResult = { accountId: string; threads: number; newMessages: number; mode: string };
+export type GmailSyncResult =
+  | { accountId: string; threads: number; newMessages: number; mode: string; complete: boolean }
+  | { accountId: string; skipped: "already-running" };
+
+const LOCK_MS = 6 * 60 * 1000; // longer than one serverless run (300s)
+
+/** Takes the account's sync lock, or returns false if another run holds it. */
+async function acquireLock(accountId: string): Promise<boolean> {
+  const now = new Date();
+  const { data } = await adminClient()
+    .from("connected_accounts")
+    .update({ sync_locked_until: new Date(now.getTime() + LOCK_MS).toISOString() })
+    .eq("id", accountId)
+    .or(`sync_locked_until.is.null,sync_locked_until.lt.${now.toISOString()}`)
+    .select("id");
+  return !!data?.length;
+}
+
+async function releaseLock(accountId: string) {
+  await adminClient().from("connected_accounts").update({ sync_locked_until: null }).eq("id", accountId);
+}
+
+/** Of the given Gmail thread ids, those already stored for this account. */
+async function storedThreadIds(accountId: string, ids: string[]): Promise<Set<string>> {
+  if (!ids.length) return new Set();
+  const { data } = await adminClient()
+    .from("threads")
+    .select("external_id")
+    .eq("source", "gmail")
+    .eq("account_id", accountId)
+    .in("external_id", ids);
+  return new Set((data ?? []).map((r) => r.external_id as string));
+}
 
 /**
  * Brings one Gmail account up to date.
@@ -78,13 +128,22 @@ export type GmailSyncResult = { accountId: string; threads: number; newMessages:
  * using Gmail's history id. If the id has expired, catches up on the last 2 days.
  */
 export async function syncGmailAccount(accountId: string): Promise<GmailSyncResult> {
+  if (!(await acquireLock(accountId))) return { accountId, skipped: "already-running" };
+  try {
+    return await syncGmailLocked(accountId);
+  } finally {
+    await releaseLock(accountId);
+  }
+}
+
+async function syncGmailLocked(accountId: string): Promise<GmailSyncResult> {
   const db = adminClient();
   const account = await loadAccount(accountId);
   try {
     const gmail = google.gmail({ version: "v1", auth: await clientForAccount(accountId) });
 
     if (!account.send_as.length) {
-      const { data } = await gmail.users.settings.sendAs.list({ userId: "me" });
+      const { data } = await withBackoff(() => gmail.users.settings.sendAs.list({ userId: "me" }));
       account.send_as = (data.sendAs ?? []).map((s) => s.sendAsEmail!.toLowerCase()).filter(Boolean);
       await db.from("connected_accounts").update({ send_as: account.send_as }).eq("id", accountId);
     }
@@ -98,30 +157,48 @@ export async function syncGmailAccount(accountId: string): Promise<GmailSyncResu
       nextHistoryId = changes.latest;
       mode = "incremental";
     } else {
-      const { data: profile } = await gmail.users.getProfile({ userId: "me" });
+      const { data: profile } = await withBackoff(() => gmail.users.getProfile({ userId: "me" }));
       nextHistoryId = profile.historyId!;
       const q = account.gmail_history_id ? "newer_than:2d -in:chats" : BACKFILL_QUERY;
       threadIds = await listThreadIds(gmail, q, account.gmail_history_id ? MAX_THREADS_PER_RUN : 200);
       mode = account.gmail_history_id ? "catch-up" : "backfill";
+      // A backfill can span several runs: skip threads an earlier run already stored.
+      // (Not for catch-up, where a stored thread may have new replies.)
+      if (mode === "backfill") {
+        const stored = await storedThreadIds(accountId, threadIds);
+        threadIds = threadIds.filter((id) => !stored.has(id));
+      }
     }
 
-    // Process at most MAX_THREADS_PER_RUN; on overflow, keep the old cursor so the next run continues.
+    // Process at most MAX_THREADS_PER_RUN. If anything is left (overflow or quota), keep the old
+    // cursor so the next run carries on where this one stopped.
     const batch = threadIds.slice(0, MAX_THREADS_PER_RUN);
-    const overflow = threadIds.length > batch.length;
     const domains = await ownDomains();
     let newMessages = 0;
-    for (const id of batch) newMessages += await syncThread(gmail, account, id, domains);
+    let done = 0;
+    let quotaHit: string | null = null;
+    for (const id of batch) {
+      try {
+        newMessages += await syncThread(gmail, account, id, domains);
+        done++;
+      } catch (err) {
+        if (!isQuotaError(err)) throw err;
+        quotaHit = String((err as Error).message ?? err).slice(0, 500);
+        break;
+      }
+    }
+    const complete = !quotaHit && threadIds.length <= batch.length;
 
     await db
       .from("connected_accounts")
       .update({
-        gmail_history_id: overflow && mode === "incremental" ? account.gmail_history_id : nextHistoryId,
+        gmail_history_id: complete ? nextHistoryId : account.gmail_history_id,
         last_synced_at: new Date().toISOString(),
-        last_error: null,
+        last_error: quotaHit ? `Paused on Gmail quota, resumes next run: ${quotaHit}` : null,
         status: "active",
       })
       .eq("id", accountId);
-    return { accountId, threads: batch.length, newMessages, mode };
+    return { accountId, threads: done, newMessages, mode, complete };
   } catch (err) {
     await db
       .from("connected_accounts")

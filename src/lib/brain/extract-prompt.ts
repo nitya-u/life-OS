@@ -13,7 +13,7 @@ What counts as a task:
 
 What does not:
 - Pleasantries, thanks, FYIs, newsletters, receipts and automated notifications unless they demand an action (e.g. a failed payment, a renewal deadline).
-- Anything already covered by the open tasks listed for this thread. Never duplicate them.
+- Anything already covered by an open task in the list, from this thread or any other. Reminders, chasers ("gentle reminder", "following up"), resent invoices and repeat notifications about the same thing go in updates against that task, never in tasks. Match on substance (same payee, same filing, same period, same deliverable), not wording. Different periods are different tasks: October's GST challan is not November's.
 - An ask that a later outbound message in the thread has already answered or handled. Only create a task from that reply if it promised further action.
 
 Shared inboxes: when the context says the inbox is shared, outbound messages may have been sent by a teammate, not Nitya. A teammate's reply counts as handled. A commitment a teammate made goes to owner "someone_else", not "me".
@@ -23,6 +23,8 @@ Delegation: when a task is routine operational work that matches a team member's
 Dates: convert relative dates ("tomorrow", "end of week", "Thursday") using the current date and timezone given. EOW means Friday. Leave due_date null when no date is stated or clearly implied.
 
 Never copy passwords, one-time codes, ID numbers, policy numbers or account numbers into any field. Refer to them generically ("the policy number in the email").
+
+Use updates also when a NEW message changes an open task's deadline or urgency, or clearly shows it is finished (mark completed).
 
 Most threads produce zero or one task. Return an empty tasks array when nothing needs doing.`;
 
@@ -46,7 +48,7 @@ export function renderThreadForExtraction(input: {
   messages: RenderMessage[];
   businesses: { slug: string; name: string; description: string | null; domains: string[] }[];
   people: { name: string; emails: string[]; role: string | null; strengths: string | null; business: string | null }[];
-  openTasks: { title: string; status: string }[];
+  openTasks: { ref?: string; title: string; status: string; due?: string | null; fromThisThread?: boolean }[];
 }): string {
   const fmt = (d: Date | string) =>
     new Intl.DateTimeFormat("en-GB", {
@@ -67,7 +69,14 @@ export function renderThreadForExtraction(input: {
         .map((p) => `- ${p.name} <${p.emails[0] ?? "no email"}>${p.role ? `, ${p.role}` : ""}${p.business ? ` @${p.business}` : ""}${p.strengths ? `. Good for: ${p.strengths}` : ""}`)
         .join("\n")
     : "(none yet: do not suggest delegates)";
-  const open = input.openTasks.length ? input.openTasks.map((t) => `- [${t.status}] ${t.title}`).join("\n") : "(none)";
+  const open = input.openTasks.length
+    ? input.openTasks
+        .map(
+          (t) =>
+            `- ${t.ref ? `${t.ref} ` : ""}[${t.status}] ${t.title}${t.due ? ` (due ${fmt(t.due)})` : ""}${t.fromThisThread ? " (from this thread)" : ""}`,
+        )
+        .join("\n")
+    : "(none)";
   const thread = input.messages
     .map((m) => {
       const sender = input.sharedInbox ? "Nitya or a teammate" : "Nitya";
@@ -87,7 +96,7 @@ ${businesses}
 Team members who can take delegated work:
 ${people}
 
-Open tasks already captured from this thread:
+Open tasks already captured (all inboxes):
 ${open}
 </context>
 

@@ -12,6 +12,18 @@ export const ExtractionSchema = z.object({
   thread_status: z
     .enum(["needs_reply", "waiting", "fyi", "done"])
     .describe("needs_reply: Nitya owes a reply. waiting: ball is in someone else's court. fyi: nothing to do. done: closed."),
+  updates: z
+    .array(
+      z.object({
+        task_ref: z.string().describe("Ref of an existing open task (e.g. 'T3') that a NEW message is about: a reminder, follow-up, chaser or change."),
+        note: z.string().describe("One line on what's new, e.g. 'Second reminder from the CA; late fee now applies'."),
+        due_date: z.string().nullable().describe("New YYYY-MM-DD only if the message sets or moves the deadline."),
+        due_time: z.string().nullable().describe("HH:MM 24h, or null."),
+        priority: z.enum(["1", "2", "3", "4"]).nullable().describe("New priority only if the message makes it more urgent, else null."),
+        completed: z.boolean().describe("True only if the message clearly shows the task is finished (payment confirmed, document received, question answered)."),
+      }),
+    )
+    .describe("Existing open tasks that the NEW messages remind about, update or complete. Use this instead of creating a duplicate."),
   tasks: z.array(
     z.object({
       title: z.string().describe("Imperative, under 80 characters, e.g. 'Send Acme the revised pricing deck'."),
@@ -28,7 +40,7 @@ export const ExtractionSchema = z.object({
       source_quote: z.string().describe("The exact sentence from the email that creates this task."),
       confidence: z.enum(["high", "medium", "low"]),
     }),
-  ),
+  ).describe("Only genuinely NEW work that no existing open task covers."),
 });
 export type Extraction = z.infer<typeof ExtractionSchema>;
 
@@ -37,6 +49,12 @@ const CONFIDENCE = { high: 0.9, medium: 0.65, low: 0.4 } as const;
 /** Runs extraction on every thread that has messages waiting. Returns the number of tasks created. */
 export async function extractPending(limitThreads = 15): Promise<{ threads: number; tasks: number; failed: number }> {
   const db = adminClient();
+  // Claims older than 10 minutes belong to a run that died; hand them back.
+  await db
+    .from("messages")
+    .update({ extraction_status: "pending" })
+    .eq("extraction_status", "processing")
+    .lt("extracted_at", new Date(Date.now() - 10 * 60 * 1000).toISOString());
   const { data: pending, error } = await db
     .from("messages")
     .select("thread_id")
@@ -58,25 +76,45 @@ export async function extractPending(limitThreads = 15): Promise<{ threads: numb
         .from("messages")
         .update({ extraction_status: "failed", extracted_at: new Date().toISOString() })
         .eq("thread_id", threadId)
-        .eq("extraction_status", "pending");
+        .eq("extraction_status", "processing");
     }
   }
   return { threads: threadIds.length, tasks, failed };
 }
 
+/** Marks this thread's pending messages as ours. Returns the claimed ids (empty if another run got there first). */
+async function claimMessages(threadId: string): Promise<string[]> {
+  const { data } = await adminClient()
+    .from("messages")
+    .update({ extraction_status: "processing", extracted_at: new Date().toISOString() })
+    .eq("thread_id", threadId)
+    .eq("extraction_status", "pending")
+    .select("id");
+  return (data ?? []).map((r) => r.id as string);
+}
+
+const OPEN_TASK_LIMIT = 120;
+
 export async function extractThread(threadId: string): Promise<number> {
   const db = adminClient();
+  const claimed = await claimMessages(threadId);
+  if (!claimed.length) return 0;
   const [{ data: thread }, { data: messages }, { data: businesses }, { data: people }, { data: openTasks }] =
     await Promise.all([
       db.from("threads").select("id, subject, business_id, account_id, connected_accounts(external_account_id, business_id, mailbox_type)").eq("id", threadId).single(),
       db.from("messages").select("id, direction, from_name, from_email, to_emails, sent_at, body_text, extraction_status").eq("thread_id", threadId).order("sent_at", { ascending: true }),
       db.from("businesses").select("id, slug, name, description, domains").eq("active", true),
       db.from("people").select("id, name, emails, role, strengths, can_delegate_to, businesses(slug)").eq("can_delegate_to", true),
-      db.from("tasks").select("title, status").eq("source_thread_id", threadId).not("status", "in", "(done,dropped)"),
+      // Every open task, not just this thread's: reminders often arrive as a fresh email.
+      db
+        .from("tasks")
+        .select("id, title, status, due_at, source_thread_id, related_thread_ids, details, priority")
+        .not("status", "in", "(done,dropped)")
+        .order("updated_at", { ascending: false })
+        .limit(OPEN_TASK_LIMIT),
     ]);
   if (!thread || !messages?.length) return 0;
-  const newIds = messages.filter((m) => m.extraction_status === "pending").map((m) => m.id);
-  if (!newIds.length) return 0;
+  const newIds = claimed;
 
   const account = thread.connected_accounts as unknown as { external_account_id: string; mailbox_type: string | null } | null;
   const userContent = renderThreadForExtraction({
@@ -95,14 +133,21 @@ export async function extractThread(threadId: string): Promise<number> {
       strengths: p.strengths,
       business: (p.businesses as unknown as { slug: string } | null)?.slug ?? null,
     })),
-    openTasks: openTasks ?? [],
+    openTasks: (openTasks ?? []).map((t, i) => ({
+      ref: `T${i + 1}`,
+      title: t.title,
+      status: t.status,
+      due: t.due_at,
+      fromThisThread: t.source_thread_id === threadId || (t.related_thread_ids as string[]).includes(threadId),
+    })),
   });
 
   const response = await claude().beta.messages.parse({
     model: env.claudeModel(),
     max_tokens: 16000,
     ...FALLBACK,
-    output_config: { effort: "low", format: betaZodOutputFormat(ExtractionSchema) },
+    // Medium effort: matching a reminder to the right existing task needs some judgment.
+    output_config: { effort: "medium", format: betaZodOutputFormat(ExtractionSchema) },
     system: EXTRACTION_SYSTEM_PROMPT,
     messages: [{ role: "user", content: userContent }],
   });
@@ -143,6 +188,25 @@ export async function extractThread(threadId: string): Promise<number> {
     for (const t of inserted ?? []) {
       await indexItem({ source: "tasks", sourceId: t.id, businessId: t.business_id, occurredAt: t.created_at, text: `Task: ${t.title}\n${t.details ?? ""}` });
     }
+  }
+
+  const byRef = new Map((openTasks ?? []).map((t, i) => [`T${i + 1}`, t]));
+  const today = new Intl.DateTimeFormat("en-GB", { timeZone: env.timezone, day: "numeric", month: "short" }).format(new Date());
+  for (const u of result.updates) {
+    const task = byRef.get(u.task_ref.trim().toUpperCase());
+    if (!task) continue;
+    const due = dueToTimestamp(u.due_date, u.due_time);
+    const related = new Set([...(task.related_thread_ids as string[]), ...(task.source_thread_id === threadId ? [] : [threadId])]);
+    await db
+      .from("tasks")
+      .update({
+        details: [task.details, `${today}: ${u.note}`].filter(Boolean).join("\n"),
+        ...(due ? { due_at: due } : {}),
+        ...(u.priority && Number(u.priority) < task.priority ? { priority: Number(u.priority) } : {}),
+        ...(u.completed ? { status: "done" } : {}),
+        related_thread_ids: [...related],
+      })
+      .eq("id", task.id);
   }
 
   await db.from("threads").update({ status: result.thread_status, summary: result.thread_summary }).eq("id", threadId);

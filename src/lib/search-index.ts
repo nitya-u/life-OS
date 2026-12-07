@@ -48,7 +48,7 @@ export async function embed(inputs: string[]): Promise<number[][]> {
   const res = await fetch(`${env.supabaseUrl()}/functions/v1/embed`, {
     method: "POST",
     headers: {
-      Authorization: `Bearer ${env.supabaseSecretKey()}`,
+      // Secret keys go on `apikey` only; the function checks them itself.
       apikey: env.supabaseSecretKey(),
       "Content-Type": "application/json",
     },
@@ -58,8 +58,19 @@ export async function embed(inputs: string[]): Promise<number[][]> {
   return ((await res.json()) as { embeddings: number[][] }).embeddings;
 }
 
-/** Fills in missing embeddings, a batch at a time. */
-export async function embedPending(limit = 64): Promise<number> {
+/** Fills in missing embeddings in small batches (edge functions have a ~2s CPU limit), for up to about two minutes per run. */
+export async function embedPending(batchSize = 4, budgetMs = 120_000): Promise<number> {
+  const started = Date.now();
+  let total = 0;
+  while (Date.now() - started < budgetMs) {
+    const n = await embedBatch(batchSize);
+    total += n;
+    if (n < batchSize) break;
+  }
+  return total;
+}
+
+async function embedBatch(limit: number): Promise<number> {
   const db = adminClient();
   const { data, error } = await db
     .from("search_chunks")
