@@ -16,6 +16,10 @@ What does not:
 - Anything already covered by an open task in the list, from this thread or any other. Reminders, chasers ("gentle reminder", "following up"), resent invoices and repeat notifications about the same thing go in updates against that task, never in tasks. Match on substance (same payee, same filing, same period, same deliverable), not wording. Different periods are different tasks: October's GST challan is not November's.
 - An ask that a later outbound message in the thread has already answered or handled. Only create a task from that reply if it promised further action.
 
+CC: when the context says Nitya is only on CC, he is being kept in the loop. Assume the people on To own it: outgoing invoices, payment follow-ups, filings and project updates his team sends with him copied are NOT his tasks. Create a task for him only if the message names him and asks him personally for something. thread_status is then "fyi" or "waiting", never "needs_reply".
+
+needs_reply means a person wrote to Nitya directly and is waiting on his answer. Meeting notes, calendar invites, automated notices, document comments and threads where Nitya sent the last message are never needs_reply.
+
 Shared inboxes: when the context says the inbox is shared, outbound messages may have been sent by a teammate, not Nitya. A teammate's reply counts as handled. A commitment a teammate made goes to owner "someone_else", not "me".
 
 Delegation: when a task is routine operational work that matches a team member's role or strengths, set owner "delegate" and suggest that person by email. Client relationships, money decisions and anything only Nitya can decide stay with "me". Only suggest people from the list given.
@@ -35,6 +39,7 @@ export type RenderMessage = {
   from_name: string | null;
   from_email: string | null;
   to_emails: string[];
+  cc_emails?: string[] | null;
   sent_at: string;
   body_text: string | null;
   isNew: boolean;
@@ -45,6 +50,7 @@ export function renderThreadForExtraction(input: {
   timezone: string;
   accountEmail: string;
   sharedInbox?: boolean;
+  ccOnly?: boolean;
   defaultBusinessSlug: string | null;
   subject: string | null;
   messages: RenderMessage[];
@@ -83,13 +89,13 @@ export function renderThreadForExtraction(input: {
     .map((m) => {
       const sender = input.sharedInbox ? "Nitya or a teammate" : "Nitya";
       const who = m.direction === "outbound" ? `${sender} (${m.from_email})` : `${m.from_name ?? ""} <${m.from_email ?? "?"}>`;
-      return `${m.isNew ? "[NEW] " : ""}${fmt(m.sent_at)} — ${who} → ${m.to_emails.join(", ")}\n${(m.body_text ?? "").slice(0, 6000)}`;
+      return `${m.isNew ? "[NEW] " : ""}${fmt(m.sent_at)} — ${who} → ${m.to_emails.join(", ")}${m.cc_emails?.length ? ` (cc ${m.cc_emails.join(", ")})` : ""}\n${(m.body_text ?? "").slice(0, 6000)}`;
     })
     .join("\n\n---\n\n");
 
   return `<context>
 Now: ${fmt(input.now)} (${input.timezone})
-Inbox this arrived in: ${input.accountEmail}${input.sharedInbox ? " (shared inbox: Nitya and teammates reply from it)" : ""}
+Inbox this arrived in: ${input.accountEmail}${input.sharedInbox ? " (shared inbox: Nitya and teammates reply from it)" : ""}${input.ccOnly ? "\nNitya is only on CC of the new messages (not To)." : ""}
 Default business for this inbox: ${input.defaultBusinessSlug ?? "unknown"}
 
 Businesses:

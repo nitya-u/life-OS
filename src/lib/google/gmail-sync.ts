@@ -14,7 +14,7 @@ type Account = {
   send_as: string[];
 };
 
-const BACKFILL_QUERY = "newer_than:14d -in:chats -category:promotions -category:social";
+const BACKFILL_QUERY = "newer_than:7d -in:chats -category:promotions -category:social";
 const MAX_THREADS_PER_RUN = 60; // keeps one run inside a serverless time limit
 
 async function loadAccount(accountId: string): Promise<Account> {

@@ -73,8 +73,8 @@ async function HomeContent() {
       )}
 
       <div className="grid gap-4 lg:grid-cols-3">
-        {/* Brief + energy */}
-        <section className="card lg:col-span-2">
+        {/* Brief + energy, then the rest of today: one card, no dead space */}
+        <section className="card flex flex-col lg:col-span-2">
           <div className="flex items-start gap-5">
             <Ring value={todayHealth?.recovery_pct ?? null} size={104} stroke={9} sub="recovery" />
             <div className="min-w-0 flex-1">
@@ -115,14 +115,19 @@ async function HomeContent() {
               </div>
             </div>
           </div>
+          <div className="mt-4 flex-1 border-t border-line pt-3">
+            <div className="mb-2 flex items-center justify-between">
+              <p className="label">Up next</p>
+              <Link href="/week" className="text-xs text-muted hover:text-ink">
+                Week →
+              </Link>
+            </div>
+            <DayList items={upcoming.slice(0, 5)} empty="Nothing else today." />
+          </div>
         </section>
 
         <Section title={`Waiting on you · ${waiting.length}`} right={<Link href="/today" className="text-xs text-muted hover:text-ink">Today →</Link>}>
           <WaitingList items={waiting} limit={5} />
-        </Section>
-
-        <Section title="Up next" right={<Link href="/week" className="text-xs text-muted hover:text-ink">Week →</Link>}>
-          <DayList items={upcoming} empty="Nothing else today." />
         </Section>
 
         <Section title="This week's balance" right={<Link href="/week" className="text-xs text-muted hover:text-ink">Plan →</Link>}>
@@ -139,10 +144,6 @@ async function HomeContent() {
 
         <Section title="Quests" right={<Link href="/goals" className="text-xs text-muted hover:text-ink">Goals →</Link>}>
           <QuestList quests={quests} compact />
-        </Section>
-
-        <Section title="Hand these off?" right={<Link href="/delegate" className="text-xs text-muted hover:text-ink">All →</Link>}>
-          <SuggestionList items={sugg} empty="Martha will suggest tasks to delegate as she learns your team." />
         </Section>
 
         <Section title="Money this month" right={<Link href="/money" className="text-xs text-muted hover:text-ink">Money →</Link>}>
@@ -162,6 +163,10 @@ async function HomeContent() {
           ) : (
             <Empty>Add your fixed costs and income on the Money page, or just tell Martha.</Empty>
           )}
+        </Section>
+
+        <Section title="Hand these off?" className="lg:col-span-2" right={<Link href="/delegate" className="text-xs text-muted hover:text-ink">All →</Link>}>
+          <SuggestionList items={sugg} empty="Martha will suggest tasks to delegate as she learns your team." />
         </Section>
 
         {requests.length > 0 && (

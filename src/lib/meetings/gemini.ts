@@ -32,7 +32,7 @@ export async function syncMeetingNotes(accountId: string): Promise<number> {
   const drive = google.drive({ version: "v3", auth: await clientForAccount(accountId) });
   const cursorKey = `meetings.cursor.${accountId}`;
   const cursor = await getState<{ modifiedAfter: string }>(cursorKey);
-  const since = cursor?.modifiedAfter ?? new Date(Date.now() - 30 * 86400_000).toISOString();
+  const since = cursor?.modifiedAfter ?? new Date(Date.now() - 7 * 86400_000).toISOString(); // first run: last week only (Nitya, 7 Dec)
   const started = new Date().toISOString();
 
   let added = 0;

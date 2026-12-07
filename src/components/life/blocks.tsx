@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { completeTask } from "@/app/(app)/actions";
 import { acceptSuggestion, dismissSuggestion } from "@/app/(app)/life-actions";
+import { TaskClear } from "./TaskClear";
 import { Bar } from "@/components/ui/Ring";
 import { Empty } from "@/components/ui/Page";
 import { Icon } from "@/components/ui/icons";
@@ -125,7 +126,7 @@ export function QuestList({ quests, compact = false }: { quests: Quest[]; compac
   );
 }
 
-type Suggestion = { id: string; reason: string; minutes_saved: number | null; tasks: { id: string; title: string; due_at: string | null; businesses: { name: string } | null } | null; people: { id: string; name: string; role: string | null } | null };
+type Suggestion = { id: string; reason: string; minutes_saved: number | null; tasks: { id: string; title: string; due_at: string | null; source?: string | null; businesses: { name: string } | null } | null; people: { id: string; name: string; role: string | null } | null };
 
 export function SuggestionList({ items, empty = "No delegation ideas right now." }: { items: Suggestion[]; empty?: string }) {
   if (!items.length) return <Empty>{empty}</Empty>;
@@ -137,16 +138,17 @@ export function SuggestionList({ items, empty = "No delegation ideas right now."
           <div className="min-w-0 flex-1">
             <p className="text-sm leading-snug">{s.tasks?.title}</p>
             <p className="mt-0.5 text-[11px] text-muted">
-              → {s.people?.name ?? "someone"} · {s.reason}
+              → {s.tasks?.source === "clickup" && !/^rahela/i.test(s.people?.name ?? "") ? `Rahela, for ${s.people?.name ?? "someone"}` : (s.people?.name ?? "someone")} · {s.reason}
               {s.minutes_saved ? ` · saves ~${s.minutes_saved} min` : ""}
             </p>
-            <div className="mt-2 flex gap-1.5">
+            <div className="mt-2 flex flex-wrap items-start gap-1.5">
               <form action={acceptSuggestion.bind(null, s.id)}>
-                <button className="btn btn-sm">Delegate</button>
+                <button className="btn btn-sm">{s.tasks?.source === "clickup" ? "Send to Rahela" : "Delegate"}</button>
               </form>
               <form action={dismissSuggestion.bind(null, s.id)}>
                 <button className="btn-quiet btn-sm">Keep it</button>
               </form>
+              {s.tasks ? <TaskClear taskId={s.tasks.id} title={s.tasks.title} /> : null}
             </div>
           </div>
         </li>

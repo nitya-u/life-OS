@@ -25,10 +25,11 @@ export type TaskItem = {
   assignee: { id: string; name: string } | null;
   thread_subject: string | null;
   external_url: string | null;
+  source?: string | null;
 };
 
 const TASK_COLS =
-  "id, title, details, status, priority, due_at, owner, lane, category, quest_id, income_estimate, blocking_others, waiting_since, created_at, businesses(slug, name), assignee:people!tasks_assignee_id_fkey(id, name), threads(subject)";
+  "id, title, details, status, priority, due_at, owner, source, lane, category, quest_id, income_estimate, blocking_others, waiting_since, created_at, businesses(slug, name), assignee:people!tasks_assignee_id_fkey(id, name), threads(subject)";
 
 type RawTask = Omit<TaskItem, "lane" | "business" | "assignee" | "thread_subject" | "external_url"> & {
   lane: string | null;
@@ -87,7 +88,7 @@ export type WaitingItem = { id: string; kind: "task" | "reply"; title: string; w
 /** Everything where someone is waiting on Nitya: blocking tasks and threads that need a reply. */
 export async function waitingOnMe(d: DB, businessId?: string): Promise<WaitingItem[]> {
   let tq = d.from("tasks").select(TASK_COLS).in("status", ["inbox", "todo", "doing"]).eq("owner", "me").or("blocking_others.eq.true,lane.eq.team,category.eq.Operational").limit(50);
-  let rq = d.from("threads").select("id, subject, summary, participants, last_message_at, businesses(name)").eq("status", "needs_reply").order("last_message_at", { ascending: true }).limit(30);
+  let rq = d.from("threads").select("id, subject, summary, participants, last_message_at, businesses(name)").eq("status", "needs_reply").neq("source", "meeting").gte("last_message_at", new Date(Date.now() - 14 * 86_400_000).toISOString()).order("last_message_at", { ascending: true }).limit(30);
   if (businessId) {
     tq = tq.eq("business_id", businessId);
     rq = rq.eq("business_id", businessId);
@@ -194,7 +195,7 @@ export async function todayEvents(d: DB) {
 export async function suggestions(d: DB, limit = 10) {
   const { data } = await d
     .from("delegation_suggestions")
-    .select("id, reason, minutes_saved, confidence, created_at, tasks(id, title, due_at, businesses(name)), people(id, name, role)")
+    .select("id, reason, minutes_saved, confidence, created_at, tasks(id, title, due_at, source, businesses(name)), people(id, name, role)")
     .eq("status", "suggested")
     .order("created_at", { ascending: false })
     .limit(limit);
@@ -203,7 +204,7 @@ export async function suggestions(d: DB, limit = 10) {
     reason: string;
     minutes_saved: number | null;
     confidence: number | null;
-    tasks: { id: string; title: string; due_at: string | null; businesses: { name: string } | null } | null;
+    tasks: { id: string; title: string; due_at: string | null; source?: string | null; businesses: { name: string } | null } | null;
     people: { id: string; name: string; role: string | null } | null;
   }[];
 }
