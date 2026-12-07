@@ -26,9 +26,10 @@ Mark a task resolved only with clear evidence about the same thing (same payee, 
 - a payment receipt, "payment received", "thank you for your payment", a successful charge, a renewal or subscription confirmation;
 - an outbound reply from Nitya (or her team, on shared inboxes) that did what was asked;
 - the other party confirming it's done, cancelled or no longer needed.
-A newer reminder or invoice for the same thing means it is still open. A different period (November vs October) is a different task. When in doubt, leave it open.`;
+Examples that ARE resolved: a "payment failed", "confirm your payment", "subscription paused" or "invoice due" task from a vendor, followed by that vendor's receipt or "payment successful" for the same plan or amount; a "send X the deck" task followed by Nitya's email attaching it.
+A newer reminder, a newer failure, or an invoice for a later period means it is still open. A different period (November vs October) is a different task. If the evidence is only suggestive, leave it open.`;
 
-type Task = { id: string; title: string; details: string | null; created_at: string; source_message_id: string | null; source_thread_id: string | null };
+type Task = { id: string; title: string; details: string | null; created_at: string; source_message_id: string | null; source_thread_id: string | null; source_quote: string | null; origin?: Msg | null };
 type Msg = { id: string; thread_id: string; direction: string; from_email: string | null; from_name: string | null; sent_at: string; snippet: string | null; body_text: string | null };
 
 const domainOf = (e: string | null) => (e?.split("@")[1] ?? "").toLowerCase();
@@ -37,6 +38,7 @@ async function laterMessages(task: Task): Promise<Msg[]> {
   const db = adminClient();
   const cols = "id, thread_id, direction, from_email, from_name, sent_at, snippet, body_text";
   const { data: src } = task.source_message_id ? await db.from("messages").select(cols).eq("id", task.source_message_id).maybeSingle() : { data: null };
+  task.origin = src as Msg | null;
   const after = (src as Msg | null)?.sent_at ?? task.created_at;
   const domain = domainOf((src as Msg | null)?.from_email ?? null);
 
@@ -61,7 +63,7 @@ async function laterMessages(task: Task): Promise<Msg[]> {
 function render(task: Task, ref: string, msgs: Msg[]) {
   const fmt = (iso: string) => new Intl.DateTimeFormat("en-GB", { timeZone: env.timezone, day: "numeric", month: "short", year: "numeric" }).format(new Date(iso));
   return [
-    `<task ref="${ref}" created="${fmt(task.created_at)}">${task.title}${task.details ? `\n${task.details.slice(0, 500)}` : ""}</task>`,
+    `<task ref="${ref}" from_email_dated="${fmt(task.origin?.sent_at ?? task.created_at)}" sender="${task.origin?.from_email ?? ""}">${task.title}${task.details ? `\n${task.details.slice(0, 500)}` : ""}${task.source_quote ? `\nQuote: "${task.source_quote}"` : ""}</task>`,
     `<later_messages>`,
     ...msgs.map((m) => `<message ${m.direction} from="${m.from_name ?? ""} <${m.from_email ?? ""}>" date="${fmt(m.sent_at)}">${(m.body_text ?? m.snippet ?? "").slice(0, 900)}</message>`),
     `</later_messages>`,
@@ -73,7 +75,7 @@ export async function reconcileOpenTasks(limit = 24, opts: { recheckAll?: boolea
   const db = adminClient();
   let q = db
     .from("tasks")
-    .select("id, title, details, created_at, source_message_id, source_thread_id")
+    .select("id, title, details, created_at, source_message_id, source_thread_id, source_quote")
     .in("status", ["inbox", "todo", "doing", "waiting"])
     .not("source_thread_id", "is", null)
     .order("reconciled_at", { ascending: true, nullsFirst: true })
@@ -94,13 +96,18 @@ export async function reconcileOpenTasks(limit = 24, opts: { recheckAll?: boolea
       await db.from("tasks").update({ reconciled_at: new Date().toISOString() }).eq("id", t.id);
     }
   }
-  for (let i = 0; i < batch.length; i += 6) {
-    const chunk = batch.slice(i, i + 6);
+  const chunks: (typeof batch)[] = [];
+  for (let i = 0; i < batch.length; i += 6) chunks.push(batch.slice(i, i + 6));
+  // A few model calls at a time so a full re-check fits in one job run.
+  for (let i = 0; i < chunks.length; i += 4) {
+    await Promise.all(chunks.slice(i, i + 4).map(judge));
+  }
+  async function judge(chunk: typeof batch) {
     const response = await claude().beta.messages.parse({
       model: env.claudeModel(),
       max_tokens: 4000,
       ...FALLBACK,
-      output_config: { effort: "low", format: betaZodOutputFormat(VerdictSchema) },
+      output_config: { effort: "medium", format: betaZodOutputFormat(VerdictSchema) },
       system: SYSTEM,
       messages: [{ role: "user", content: chunk.map((c) => render(c.task, c.ref, c.msgs)).join("\n\n") }],
     });
