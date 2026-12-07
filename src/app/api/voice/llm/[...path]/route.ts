@@ -25,6 +25,12 @@ export async function POST(req: Request, ctx: { params: Promise<{ path: string[]
   const body = (await req.json()) as { messages: OaiMessage[]; stream?: boolean; model?: string };
   const messages = body.messages ?? [];
   let allowed = voiceCallerAllowed(messages, process.env.NITYA_PHONE);
+  {
+    // Diagnostics without personal data: which phone lines the agent sent (last 2 digits only).
+    const sys = messages.filter((m) => m.role === "system").map((m) => (typeof m.content === "string" ? m.content : JSON.stringify(m.content))).join("\n");
+    const tail = (re: RegExp) => { const v = sys.match(re)?.[1] ?? null; return v === null ? "missing" : (v.replace(/\D/g, "").slice(-2) || `empty(${v.trim().slice(0, 12)})`); };
+    console.log("voice-llm", JSON.stringify({ sysLen: sys.length, caller: tail(/^\s*Caller:\s*(.*)$/im), called: tail(/^\s*Called:\s*(.*)$/im), me: (process.env.NITYA_PHONE ?? "").replace(/\D/g, "").slice(-2), allowed, turns: messages.length }));
+  }
   // Another phone: with VOICE_PASSPHRASE set, Martha asks for it first and only then carries on.
   let gate: string | null = null;
   if (!allowed && process.env.VOICE_PASSPHRASE) {
@@ -70,7 +76,8 @@ export async function POST(req: Request, ctx: { params: Promise<{ path: string[]
       try {
         if (!allowed) send({ content: PRIVATE });
         else await runMartha(history, { via: "voice", onText: (t) => send({ content: t }) });
-      } catch {
+      } catch (e) {
+        console.error("voice-llm runMartha failed", e);
         send({ content: "Sorry, I lost my train of thought. Could you say that again? " });
       }
       send({}, "stop");
