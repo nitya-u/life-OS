@@ -120,6 +120,7 @@ export async function pullTask(taskId: string, deleted = false): Promise<void> {
 /**
  * Pushes Haven-side changes to ClickUp:
  *  - open tasks Martha created (no external_id yet) are filed in "Nitya's Tasks" with Company + Category,
+ *    but only once Nitya has accepted them: "inbox" suggestions stay in Haven until she triages them,
  *  - tasks edited in Haven since their last sync are updated there.
  */
 export async function pushTasks(limit = 40): Promise<{ created: number; updated: number; failed: number }> {
@@ -137,7 +138,7 @@ export async function pushTasks(limit = 40): Promise<{ created: number; updated:
     .select("id, title, details, status, priority, due_at, business_id, category, assignee_id, owner, source_thread_id, source_quote, people:assignee_id(clickup_user_id), businesses(slug, name), threads:source_thread_id(subject, source)")
     .is("external_id", null)
     .in("owner", ["me", "delegate"])
-    .not("status", "in", "(done,dropped)")
+    .not("status", "in", "(inbox,done,dropped)")
     .order("created_at", { ascending: true })
     .limit(limit);
 
