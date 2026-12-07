@@ -43,7 +43,7 @@ export const LIFE_TOOLS: Anthropic.Beta.BetaToolUnion[] = [
     name: "save_compass",
     description: "Save Nitya's compass from goal discovery. Pass null for parts not discussed. onboarding_step: in_progress or done.",
     strict: true,
-    input_schema: obj({ values_text: nstr, this_year: nstr, future_sketch: nstr, income_target_monthly: nnum, onboarding_step: { type: ["string", "null"], enum: ["in_progress", "done", null] } }),
+    input_schema: obj({ values_text: nstr, this_year: nstr, future_sketch: nstr, income_target_monthly: nnum, onboarding_step: { anyOf: [{ type: "string", enum: ["in_progress", "done"] }, { type: "null" }] } }),
   },
   {
     name: "set_area_status",
@@ -88,7 +88,7 @@ export const LIFE_TOOLS: Anthropic.Beta.BetaToolUnion[] = [
     name: "set_business_priority",
     description: "Recalibrate a business: its priority rank (1 = top), current focus, and status. Use when Nitya explains a changing scenario.",
     strict: true,
-    input_schema: obj({ business_slug: str, priority: { type: ["integer", "null"] }, focus: nstr, status: { type: ["string", "null"], enum: ["green", "amber", "red", null] } }),
+    input_schema: obj({ business_slug: str, priority: { type: ["integer", "null"] }, focus: nstr, status: { anyOf: [{ type: "string", enum: ["green", "amber", "red"] }, { type: "null" }] } }),
   },
   {
     name: "draft_week_plan",

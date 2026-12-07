@@ -46,9 +46,10 @@ export function voiceCallerAllowed(messages: OaiMessage[], nityaPhone: string | 
   const sys = messages.filter((m) => m.role === "system").map((m) => flat(m.content)).join("\n");
   const caller = sys.match(/^\s*Caller:\s*(.*)$/im);
   const called = sys.match(/^\s*Called:\s*(.*)$/im);
-  if (!caller || !called) return false;
-  const a = digits(caller[1]);
-  const b = digits(called[1]);
+  // At least one line must be there; ElevenLabs agents sometimes lose one of the two.
+  if (!caller && !called) return false;
+  const a = digits(caller?.[1]);
+  const b = digits(called?.[1]);
   if (!a && !b) return true;
   const me = digits(nityaPhone);
   if (!me) return false;

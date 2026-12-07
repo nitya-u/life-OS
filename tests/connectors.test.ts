@@ -179,3 +179,28 @@ describe("voice actions", () => {
     expect(ACTION_TOOLS.map((t) => ("name" in t ? t.name : ""))).toEqual(["send_draft", "calendar_change", "call_person"]);
   });
 });
+
+describe("voice caller check", () => {
+  it("allows Nitya's number even when the agent prompt has only one of the two lines", async () => {
+    const { voiceCallerAllowed } = await import("../src/lib/voice/history");
+    expect(voiceCallerAllowed([{ role: "system", content: "Called: +91 99999 00066" }], "+919999900066")).toBe(true);
+    expect(voiceCallerAllowed([{ role: "system", content: "Called: +91 88888 00066" }], "+919999900066")).toBe(false);
+    expect(voiceCallerAllowed([{ role: "system", content: "no lines" }], "+919999900066")).toBe(false);
+  });
+});
+
+describe("tool schemas", () => {
+  it("never mixes a type list with enum (the API rejects it)", async () => {
+    const { ALL_TOOLS } = await import("../src/lib/brain/all-tools");
+    const bad: string[] = [];
+    const walk = (n: unknown, path: string) => {
+      if (!n || typeof n !== "object") return;
+      const o = n as Record<string, unknown>;
+      if (Array.isArray(o.type) && ("enum" in o || "items" in o)) bad.push(path);
+      for (const [k, v] of Object.entries(o)) walk(v, `${path}.${k}`);
+    };
+    for (const t of ALL_TOOLS) if ("input_schema" in t) walk(t.input_schema, t.name);
+    expect(bad).toEqual([]);
+    expect(new Set(ALL_TOOLS.map((t) => ("name" in t ? t.name : ""))).size).toBe(ALL_TOOLS.length);
+  });
+});

@@ -22,7 +22,7 @@ export const CHAT_TOOLS: Anthropic.Beta.BetaToolUnion[] = [
       business_slug: nstr,
       due_date: { ...nstr, description: "YYYY-MM-DD in IST, or null" },
       priority: { type: "integer", enum: [1, 2, 3, 4] },
-      lane: { type: ["string", "null"], enum: ["team", "goal", "fitness", "family", "admin", null] },
+      lane: { anyOf: [{ type: "string", enum: ["team", "goal", "fitness", "family", "admin"] }, { type: "null" }] },
     }),
   },
   {
@@ -47,7 +47,7 @@ export const CHAT_TOOLS: Anthropic.Beta.BetaToolUnion[] = [
     name: "log_journal",
     description: "Save a thought, reflection or journal entry in Nitya's words.",
     strict: true,
-    input_schema: obj({ body: str, mood: { type: ["integer", "null"], enum: [1, 2, 3, 4, 5, null] } }),
+    input_schema: obj({ body: str, mood: { anyOf: [{ type: "integer", enum: [1, 2, 3, 4, 5] }, { type: "null" }] } }),
   },
   {
     name: "log_expense",

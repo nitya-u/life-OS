@@ -42,7 +42,7 @@ export const ACTION_TOOLS: Anthropic.Beta.BetaToolUnion[] = [
       start: { ...nstr, description: "YYYY-MM-DDTHH:MM in IST" },
       end: { ...nstr, description: "YYYY-MM-DDTHH:MM in IST, or null" },
       account_email: nstr,
-      invite_emails: { type: ["array", "null"], items: str },
+      invite_emails: { anyOf: [{ type: "array", items: str }, { type: "null" }] },
     }),
   },
   {
