@@ -225,3 +225,17 @@ describe("notion workspace indexing", () => {
     expect(blockLine({ id: "5", type: "divider", divider: {} })).toBe("");
   });
 });
+
+describe("relay calls", () => {
+  it("puts the spoken opening back so Martha doesn't introduce herself twice", async () => {
+    const { relayHistory, openingOf } = await import("../src/lib/voice/relay");
+    const r = { name: "Aishwarya (Aishu)", message: "Dinner at 8?", at: 0 };
+    expect(openingOf(r)).toBe("Hi Aishu, this is Martha calling for Nitya. Dinner at 8?");
+    const h = relayHistory(r, [{ role: "user", content: "Hello? Who is this?" }]);
+    expect(h.map((t) => t.role)).toEqual(["user", "assistant", "user"]);
+    expect(h[1].content).toContain("Martha calling for Nitya");
+    const already = [{ role: "user" as const, content: "(call connected)" }, { role: "assistant" as const, content: "Hi" }, { role: "user" as const, content: "ok" }];
+    expect(relayHistory(r, already)).toBe(already);
+    expect(relayHistory(r, []).at(-1)).toEqual({ role: "user", content: "(silence)" });
+  });
+});
