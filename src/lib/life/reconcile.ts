@@ -78,7 +78,10 @@ export async function reconcileOpenTasks(limit = 24, opts: { recheckAll?: boolea
     .not("source_thread_id", "is", null)
     .order("reconciled_at", { ascending: true, nullsFirst: true })
     .limit(limit);
-  if (!opts.recheckAll) q = q.or(`reconciled_at.is.null,reconciled_at.lt.${new Date(Date.now() - 6 * 3_600_000).toISOString()}`);
+  // Normal runs re-check a task every 6 hours; a full re-check skips only what was checked in the last 15 minutes,
+  // so repeated calls walk through every open task.
+  const stale = new Date(Date.now() - (opts.recheckAll ? 15 * 60_000 : 6 * 3_600_000)).toISOString();
+  q = q.or(`reconciled_at.is.null,reconciled_at.lt.${stale}`);
   const { data: tasks } = await q;
   let closed = 0;
   const log: { title: string; candidates: number; verdict: string }[] = [];
