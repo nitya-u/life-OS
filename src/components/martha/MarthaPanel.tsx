@@ -130,12 +130,26 @@ export function MarthaPanel({ endpoint = "/api/chat", name = "Martha", suggestio
     rec.start();
   }
 
+  // iPhone Safari keeps the page height when the keyboard opens; size the sheet to what's actually visible.
+  const [vv, setVv] = useState<{ h: number; top: number } | null>(null);
+  useEffect(() => {
+    const v = window.visualViewport;
+    if (!open || !v) return;
+    const fit = () => setVv(v.height < window.innerHeight - 1 ? { h: v.height, top: v.offsetTop } : null);
+    v.addEventListener("resize", fit);
+    v.addEventListener("scroll", fit);
+    return () => {
+      v.removeEventListener("resize", fit);
+      v.removeEventListener("scroll", fit);
+    };
+  }, [open]);
+
   if (!open) return null;
 
   return (
-    <div className="fixed inset-0 z-50 flex justify-end lg:pointer-events-none" role="dialog" aria-label={name}>
+    <div className="fixed inset-0 z-50 flex justify-end lg:pointer-events-none" style={vv ? { top: vv.top, height: vv.h, bottom: "auto" } : undefined} role="dialog" aria-label={name}>
       <button aria-label="Close" className="absolute inset-0 bg-black/40 lg:hidden" onClick={() => setOpen(false)} />
-      <div className="pointer-events-auto relative flex h-full w-full flex-col border-l border-line bg-bg pt-[env(safe-area-inset-top)] shadow-2xl lg:w-[420px]">
+      <div className="pointer-events-auto relative flex h-full w-full flex-col border-l border-line bg-bg pl-[env(safe-area-inset-left)] pr-[env(safe-area-inset-right)] pt-[env(safe-area-inset-top)] shadow-2xl lg:w-[420px]">
         <div className="flex items-center justify-between border-b border-line px-4 py-3">
           <div className="flex items-center gap-2">
             <span className="grid h-7 w-7 place-items-center rounded-full bg-ink text-xs font-semibold text-bg">{name[0]}</span>

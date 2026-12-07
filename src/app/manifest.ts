@@ -7,8 +7,8 @@ export default function manifest(): MetadataRoute.Manifest {
     description: "Nitya's personal operating system",
     start_url: "/",
     display: "standalone",
-    background_color: "#000000",
-    theme_color: "#0f172a",
+    background_color: "#191919",
+    theme_color: "#191919",
     shortcuts: [{ name: "Call me", short_name: "Call me", description: "Martha rings your phone", url: "/call-me" }],
     icons: [
       { src: "/icons/icon-192.png", sizes: "192x192", type: "image/png" },

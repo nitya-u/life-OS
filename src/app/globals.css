@@ -70,12 +70,32 @@
 
 html,
 body {
+  overflow-wrap: break-word;
   background: var(--bg);
   color: var(--ink);
 }
+html {
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
+}
 body {
+  overflow-wrap: break-word;
   font-family: var(--font-sans), system-ui, sans-serif;
   -webkit-font-smoothing: antialiased;
+  -webkit-tap-highlight-color: transparent;
+  overscroll-behavior-y: none;
+}
+/* Grid children may shrink below their content (long one-line titles otherwise widen the page on phones). */
+.grid > * {
+  min-width: 0;
+}
+/* iPhone Safari zooms into any field under 16px when you tap it; keep fields at 16px on touch screens. */
+@media (pointer: coarse) {
+  input:not([type="checkbox"]):not([type="radio"]),
+  textarea,
+  select {
+    font-size: 16px;
+  }
 }
 
 /* Building blocks */
