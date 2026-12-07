@@ -2,9 +2,12 @@ import { NextResponse, type NextRequest } from "next/server";
 import { createServerClient } from "@supabase/ssr";
 
 const PARTNER = ["/p", "/api/partner"];
-const PUBLIC = ["/login", "/auth/", "/privacy", "/terms", "/api/jobs", "/api/webhooks", "/api/mcp", "/.well-known", "/api/voice/llm", "/api/voice/call", "/manifest.webmanifest", "/sw.js", "/icon"];
+const PUBLIC = ["/welcome", "/login", "/auth/", "/privacy", "/terms", "/api/jobs", "/api/webhooks", "/api/mcp", "/.well-known", "/api/voice/llm", "/api/voice/call", "/manifest.webmanifest", "/sw.js", "/icon"];
 
-/** Refreshes the Supabase session cookie and sends signed-out visitors to /login. */
+/**
+ * Refreshes the Supabase session cookie. Signed-out visitors see the public landing page at "/"
+ * (rewritten to /welcome, so the URL stays nityaumat.com) and are sent to /login from any other app page.
+ */
 export async function proxy(request: NextRequest) {
   let response = NextResponse.next({ request });
   const supabase = createServerClient(
@@ -32,6 +35,11 @@ export async function proxy(request: NextRequest) {
   }
   if (!data.user && !PUBLIC.some((p) => path.startsWith(p))) {
     if (path.startsWith("/api/")) return NextResponse.json({ error: "unauthorized" }, { status: 401 });
+    if (path === "/") {
+      const landing = NextResponse.rewrite(new URL("/welcome", request.url));
+      response.cookies.getAll().forEach((c) => landing.cookies.set(c));
+      return landing;
+    }
     return NextResponse.redirect(new URL("/login", request.url));
   }
   // Anyone signed in who isn't the owner (i.e. Nitya's wife) only gets the partner app.
