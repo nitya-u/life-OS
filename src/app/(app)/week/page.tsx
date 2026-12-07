@@ -91,7 +91,7 @@ async function WeekContent({ searchParams }: PageProps<"/week">) {
               <span className="font-medium">{dayLabel(day, { weekday: "short" })}</span>{" "}
               <span className={day === today ? "rounded-full bg-bad px-1.5 py-0.5 text-white" : ""}>{dayLabel(day, { day: "numeric" })}</span>
               {(byDay.get(day) ?? []).filter((i) => i.all_day).map((i) => (
-                <p key={i.id} className={`block lane-${i.lane} mt-1 truncate`}>
+                <p key={i.id} className={`cal-block lane-${i.lane} mt-1 truncate`}>
                   {i.title}
                 </p>
               ))}
@@ -118,7 +118,7 @@ async function WeekContent({ searchParams }: PageProps<"/week">) {
                   const h = Math.max(18, ((new Date(i.ends_at).getTime() - new Date(i.starts_at).getTime()) / 3_600_000) * PX - 2);
                   if (top + h < 0 || top > (END_H - START_H) * PX) return null;
                   return (
-                    <div key={`${i.kind}-${i.id}`} className={`block lane-${i.lane} ${i.kind === "block" ? "draft" : ""} group absolute inset-x-1 overflow-hidden`} style={{ top: Math.max(0, top), height: h }} title={`${i.title}${i.sub ? `\n${i.sub}` : ""}`}>
+                    <div key={`${i.kind}-${i.id}`} className={`cal-block lane-${i.lane} ${i.kind === "block" ? "draft" : ""} group absolute inset-x-1 overflow-hidden`} style={{ top: Math.max(0, top), height: h }} title={`${i.title}${i.sub ? `\n${i.sub}` : ""}`}>
                       <p className="truncate font-medium">{i.title}</p>
                       {h > 30 && (
                         <p className="truncate text-[10px] text-muted">
