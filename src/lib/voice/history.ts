@@ -55,14 +55,31 @@ const norm = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
  * "refuse" after 3 wrong answers. Spoken, so compared on words only (case and punctuation ignored).
  */
 export function passphraseState(messages: OaiMessage[], passphrase: string | undefined): "ok" | "ask" | "refuse" {
-  const want = norm(passphrase ?? "");
-  if (!want) return "refuse";
+  // Several phrases may be set, separated by "|". Each matches as whole words, or spelled out
+  // letter by letter ("H A V E N" matches "haven").
+  const wants = (passphrase ?? "").split("|").map(norm).filter(Boolean);
+  if (!wants.length) return "refuse";
+  const heard = (said: string) => {
+    const words = said.split(" ");
+    return wants.some((w) => {
+      if (` ${said} `.includes(` ${w} `)) return true;
+      const target = w.replace(/ /g, "");
+      for (let i = 0; i < words.length; i++) {
+        let joined = "";
+        for (let j = i; j < words.length && joined.length < target.length; j++) {
+          joined += words[j];
+          if (joined === target && j > i) return true;
+        }
+      }
+      return false;
+    });
+  };
   let wrong = 0;
   for (const m of messages) {
     if (m.role !== "user") continue;
     const said = norm(flat(m.content));
     if (!said) continue;
-    if (` ${said} `.includes(` ${want} `)) return "ok";
+    if (heard(said)) return "ok";
     wrong++;
   }
   return wrong >= 3 ? "refuse" : "ask";

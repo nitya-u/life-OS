@@ -154,3 +154,11 @@ describe("voice passphrase", () => {
   it("refuses after three wrong answers", () => expect(passphraseState([u("a"), u("b"), u("c")], "blue mango")).toBe("refuse"));
   it("needs whole words", () => expect(passphraseState([u("blue mangoes")], "blue mango")).toBe("ask"));
 });
+describe("voice passphrase, several phrases", () => {
+  const u = (t: string) => ({ role: "user" as const, content: t });
+  const p = "Hotel Alpha Victor Echo November|HAVEN";
+  it("accepts the NATO spelling", () => expect(passphraseState([u("Hotel, Alpha, Victor, Echo, November.")], p)).toBe("ok"));
+  it("accepts the word", () => expect(passphraseState([u("It's Haven.")], p)).toBe("ok"));
+  it("accepts it spelled out", () => expect(passphraseState([u("H. A. V. E. N.")], p)).toBe("ok"));
+  it("rejects something else", () => expect(passphraseState([u("heaven")], p)).toBe("ask"));
+});

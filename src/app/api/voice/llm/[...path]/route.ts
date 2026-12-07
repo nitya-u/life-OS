@@ -46,7 +46,7 @@ export async function POST(req: Request, ctx: { params: Promise<{ path: string[]
   const history = toMarthaHistory(messages).map((t) =>
     // Never hand the passphrase itself to Martha's memory or tools.
     gate === null && process.env.VOICE_PASSPHRASE && t.role === "user" && typeof t.content === "string"
-      ? { ...t, content: (t.content as string).replace(new RegExp(process.env.VOICE_PASSPHRASE.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "gi"), "(passphrase)") }
+      ? { ...t, content: process.env.VOICE_PASSPHRASE.split("|").filter(Boolean).reduce((c, p) => c.replace(new RegExp(p.trim().replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "gi"), "(passphrase)"), t.content as string) }
       : t,
   );
   if (!history.length || history[history.length - 1].role !== "user") history.push({ role: "user", content: "(silence)" });
