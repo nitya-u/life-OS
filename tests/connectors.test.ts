@@ -201,6 +201,7 @@ describe("tool schemas", () => {
     };
     for (const t of ALL_TOOLS) if ("input_schema" in t) walk(t.input_schema, t.name);
     expect(bad).toEqual([]);
+    expect(ALL_TOOLS.filter((t) => "strict" in t && t.strict).length).toBeLessThanOrEqual(20);
     expect(new Set(ALL_TOOLS.map((t) => ("name" in t ? t.name : ""))).size).toBe(ALL_TOOLS.length);
   });
 });
