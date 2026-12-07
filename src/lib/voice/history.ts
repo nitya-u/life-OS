@@ -46,3 +46,24 @@ export function voiceCallerAllowed(messages: OaiMessage[], nityaPhone: string | 
   const same = (x: string) => !!x && (x.endsWith(me.slice(-10)) || me.endsWith(x.slice(-10)));
   return same(a) || same(b);
 }
+
+const norm = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
+
+/**
+ * Calls from a number that isn't Nitya's: if VOICE_PASSPHRASE is set, Martha asks for it before
+ * anything else. Returns "ok" once a user turn contains the phrase, "ask" while waiting, or
+ * "refuse" after 3 wrong answers. Spoken, so compared on words only (case and punctuation ignored).
+ */
+export function passphraseState(messages: OaiMessage[], passphrase: string | undefined): "ok" | "ask" | "refuse" {
+  const want = norm(passphrase ?? "");
+  if (!want) return "refuse";
+  let wrong = 0;
+  for (const m of messages) {
+    if (m.role !== "user") continue;
+    const said = norm(flat(m.content));
+    if (!said) continue;
+    if (` ${said} `.includes(` ${want} `)) return "ok";
+    wrong++;
+  }
+  return wrong >= 3 ? "refuse" : "ask";
+}

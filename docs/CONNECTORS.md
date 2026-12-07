@@ -16,7 +16,7 @@ plus webhooks for near-instant updates.
 | Notion | `NOTION_TOKEN` | share a page named **Haven** with the integration | `/api/webhooks/notion` |
 | Whoop | `WHOOP_CLIENT_ID`, `WHOOP_CLIENT_SECRET` | `/api/whoop/connect` | `/api/webhooks/whoop` |
 | Gemini meeting notes | none (uses the Google accounts' Drive scope) | automatic | none (polled) |
-| Voice | `ELEVENLABS_API_KEY`, `ELEVENLABS_AGENT_ID`, `VOICE_LLM_SECRET` (+ `ELEVENLABS_PHONE_NUMBER_ID`, `NITYA_PHONE` for calls) | app: `/api/voice/session` | ElevenLabs calls `/api/voice/llm/v1/chat/completions` |
+| Voice | `ELEVENLABS_API_KEY`, `ELEVENLABS_AGENT_ID`, `VOICE_LLM_SECRET` (+ `ELEVENLABS_PHONE_NUMBER_ID`, `NITYA_PHONE` for calls; `CALL_ME_SECRET` for the one-tap shortcut) | app: `/api/voice/session` | ElevenLabs calls `/api/voice/llm/v1/chat/completions` |
 | Claude app | none | add `https://www.nityaumat.com/api/mcp` as a custom connector | none |
 
 ## ClickUp

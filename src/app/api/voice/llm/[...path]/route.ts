@@ -1,6 +1,7 @@
 import { safeEqual } from "@/lib/connectors/store";
 import { runMartha } from "@/lib/brain/martha";
-import { toMarthaHistory, voiceCallerAllowed, type OaiMessage } from "@/lib/voice/history";
+import { passphraseState, toMarthaHistory, voiceCallerAllowed, type OaiMessage } from "@/lib/voice/history";
+import { getState, setState } from "@/lib/connectors/store";
 
 export const maxDuration = 120;
 
@@ -22,14 +23,38 @@ export async function POST(req: Request, ctx: { params: Promise<{ path: string[]
   const { path } = await ctx.params;
   if (path.join("/").replace(/^v1\//, "") !== "chat/completions") return Response.json({ error: { message: "not found" } }, { status: 404 });
   const body = (await req.json()) as { messages: OaiMessage[]; stream?: boolean; model?: string };
-  const allowed = voiceCallerAllowed(body.messages ?? [], process.env.NITYA_PHONE);
-  const history = toMarthaHistory(body.messages ?? []);
+  const messages = body.messages ?? [];
+  let allowed = voiceCallerAllowed(messages, process.env.NITYA_PHONE);
+  // Another phone: with VOICE_PASSPHRASE set, Martha asks for it first and only then carries on.
+  let gate: string | null = null;
+  if (!allowed && process.env.VOICE_PASSPHRASE) {
+    const lock = await getState<{ fails: number; at: number }>("voice.passphraseFails");
+    const locked = lock && lock.fails >= 10 && Date.now() - lock.at < 24 * 3600_000;
+    const state = locked ? "refuse" : passphraseState(messages, process.env.VOICE_PASSPHRASE);
+    if (state === "ok") allowed = true;
+    else if (state === "ask") {
+      const tries = messages.filter((m) => m.role === "user").length;
+      gate = tries === 0 ? "Hi, this is Martha. Before we go on, what's the passphrase?" : "Sorry, that's not it. What's the passphrase?";
+    } else {
+      if (!locked) {
+        const fresh = !lock || Date.now() - lock.at > 24 * 3600_000;
+        await setState("voice.passphraseFails", { fails: (fresh ? 0 : lock!.fails) + 1, at: Date.now() });
+      }
+      gate = "Sorry, I can't continue this call. Goodbye.";
+    }
+  }
+  const history = toMarthaHistory(messages).map((t) =>
+    // Never hand the passphrase itself to Martha's memory or tools.
+    gate === null && process.env.VOICE_PASSPHRASE && t.role === "user" && typeof t.content === "string"
+      ? { ...t, content: (t.content as string).replace(new RegExp(process.env.VOICE_PASSPHRASE.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "gi"), "(passphrase)") }
+      : t,
+  );
   if (!history.length || history[history.length - 1].role !== "user") history.push({ role: "user", content: "(silence)" });
   const id = `chatcmpl-${crypto.randomUUID()}`;
   const created = Math.floor(Date.now() / 1000);
   const model = body.model ?? "martha";
 
-  const PRIVATE = "Sorry, this is a private line. Goodbye.";
+  const PRIVATE = gate ?? "Sorry, this is a private line. Goodbye.";
 
   if (!body.stream) {
     const text = allowed ? await runMartha(history, { via: "voice" }) : PRIVATE;

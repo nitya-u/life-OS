@@ -145,3 +145,12 @@ describe("voice caller check", () => {
   it("allows in-app voice with no numbers", () => expect(voiceCallerAllowed(sys("None", ""), me)).toBe(true));
   it("refuses when the agent prompt lacks the lines", () => expect(voiceCallerAllowed([{ role: "system", content: "hi" }], me)).toBe(false));
 });
+
+import { passphraseState } from "../src/lib/voice/history";
+describe("voice passphrase", () => {
+  const u = (t: string) => ({ role: "user" as const, content: t });
+  it("asks first", () => expect(passphraseState([], "blue mango")).toBe("ask"));
+  it("accepts the phrase spoken loosely", () => expect(passphraseState([u("hi"), u("It's Blue, mango!")], "blue mango")).toBe("ok"));
+  it("refuses after three wrong answers", () => expect(passphraseState([u("a"), u("b"), u("c")], "blue mango")).toBe("refuse"));
+  it("needs whole words", () => expect(passphraseState([u("blue mangoes")], "blue mango")).toBe("ask"));
+});
