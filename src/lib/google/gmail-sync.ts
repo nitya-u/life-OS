@@ -33,6 +33,11 @@ function isQuotaError(err: unknown) {
   return code === 429 || ((code === 403 || code === undefined) && /quota|rate ?limit/i.test(e.message ?? ""));
 }
 
+function isNotFound(err: unknown) {
+  const e = err as { code?: number; status?: number };
+  return (e.code ?? e.status) === 404;
+}
+
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 /** Retries Gmail calls that hit the per-user quota, backing off for up to ~25s in total. */
@@ -182,6 +187,12 @@ async function syncGmailLocked(accountId: string): Promise<GmailSyncResult> {
         newMessages += await syncThread(gmail, account, id, domains);
         done++;
       } catch (err) {
+        // A thread can vanish between the history listing and the fetch (a draft that got sent
+        // or discarded, a deleted email). Skip it rather than failing the whole run forever.
+        if (isNotFound(err)) {
+          done++;
+          continue;
+        }
         if (!isQuotaError(err)) throw err;
         quotaHit = String((err as Error).message ?? err).slice(0, 500);
         break;
