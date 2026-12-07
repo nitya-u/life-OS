@@ -7,7 +7,7 @@ import { draftWeekPlan } from "@/lib/life/planner";
 import { triageTasks, writeBrief } from "@/lib/life/triage";
 import { pushPlanToCalendar } from "@/lib/life/calendar-push";
 import { isLane } from "@/lib/life/lanes";
-import { delegateTaskTo } from "@/lib/life/delegate";
+import { delegateTaskTo, dismissTask, type DismissKind } from "@/lib/life/delegate";
 
 async function db() {
   if (!(await currentOwner())) throw new Error("Not signed in");
@@ -124,8 +124,15 @@ export async function delegateTo(taskId: string, form: FormData) {
   const personId = str(form, "person_id");
   if (!personId) return;
   await db();
-  await delegateTaskTo(taskId, personId);
+  await delegateTaskTo(taskId, personId, str(form, "brief"));
   done("/delegate");
+}
+
+/** Delete / not mine / not a task / closed long ago, with an optional "why" that teaches Martha. */
+export async function clearTask(taskId: string, kind: DismissKind, form: FormData) {
+  await db();
+  await dismissTask(taskId, kind, str(form, "why"));
+  done("/delegate", "/inbox", "/today");
 }
 
 export async function takeBack(taskId: string) {

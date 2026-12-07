@@ -65,6 +65,7 @@ export function MarthaPanel({ endpoint = "/api/chat", name = "Martha", suggestio
       const next = [...turns, { role: "user" as const, text: message.trim() }];
       setTurns(next);
       setText("");
+      if (inputRef.current) inputRef.current.style.height = "";
       setBusy(true);
       try {
         const res = await fetch(endpoint, {
@@ -144,7 +145,18 @@ export function MarthaPanel({ endpoint = "/api/chat", name = "Martha", suggestio
     };
   }, [open]);
 
-  if (!open) return null;
+  if (!open)
+    return (
+      // Within thumb reach on big screens (the sidebar's "Ask Martha" sits top left); phones use the tab bar.
+      <button
+        type="button"
+        onClick={() => setOpen(true)}
+        aria-label={`Ask ${name}`}
+        className="fixed bottom-[max(1.25rem,env(safe-area-inset-bottom))] right-[max(1.25rem,env(safe-area-inset-right))] z-40 hidden items-center gap-2 rounded-full border border-line bg-raised px-4 py-2.5 text-sm shadow-lg hover:bg-surface lg:flex"
+      >
+        <Icon.mic size={16} /> Ask {name}
+      </button>
+    );
 
   return (
     <div className="fixed inset-0 z-50 flex justify-end lg:pointer-events-none" style={vv ? { top: vv.top, height: vv.h, bottom: "auto" } : undefined} role="dialog" aria-label={name}>
@@ -200,32 +212,43 @@ export function MarthaPanel({ endpoint = "/api/chat", name = "Martha", suggestio
         </div>
 
         <form
-          className="flex items-end gap-2 border-t border-line p-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]"
+          className="border-t border-line p-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]"
           onSubmit={(e) => {
             e.preventDefault();
             void send(text);
           }}
         >
-          <textarea
-            ref={inputRef}
-            rows={1}
-            value={text}
-            onChange={(e) => setText(e.target.value)}
-            onKeyDown={(e) => {
-              if (e.key === "Enter" && !e.shiftKey) {
-                e.preventDefault();
-                void send(text);
-              }
-            }}
-            placeholder={`Message ${name}`}
-            className="field max-h-40 min-h-10 flex-1 resize-none"
-          />
-          <button type="button" onClick={toggleVoice} aria-label={listening ? "Stop listening" : "Talk"} className={`grid h-10 w-10 shrink-0 place-items-center rounded-full ${listening ? "animate-pulse bg-bad text-white" : "border border-line text-ink"}`}>
-            <Icon.mic size={18} />
-          </button>
-          <button type="submit" aria-label="Send" disabled={busy || !text.trim()} className="grid h-10 w-10 shrink-0 place-items-center rounded-full bg-ink text-bg disabled:opacity-40">
-            <Icon.send size={18} />
-          </button>
+          <div className="rounded-2xl border border-line bg-raised focus-within:border-faint">
+            <textarea
+              ref={inputRef}
+              rows={3}
+              value={text}
+              onChange={(e) => {
+                setText(e.target.value);
+                // Grow with the message (up to about half the screen), then scroll.
+                const el = e.target;
+                el.style.height = "auto";
+                el.style.height = `${Math.min(el.scrollHeight, window.innerHeight * 0.45)}px`;
+              }}
+              onKeyDown={(e) => {
+                // Enter sends on a keyboard; on a phone it's a new line and the button sends.
+                if (e.key === "Enter" && !e.shiftKey && !matchMedia("(pointer: coarse)").matches) {
+                  e.preventDefault();
+                  void send(text);
+                }
+              }}
+              placeholder={`Message ${name}`}
+              className="block max-h-[45dvh] min-h-[4.5rem] w-full resize-none bg-transparent px-3.5 pt-3 text-[15px] leading-relaxed outline-none placeholder:text-faint"
+            />
+            <div className="flex items-center justify-between px-2 pb-2">
+              <button type="button" onClick={toggleVoice} aria-label={listening ? "Stop listening" : "Talk"} className={`grid h-9 w-9 place-items-center rounded-full ${listening ? "animate-pulse bg-bad text-white" : "text-muted hover:text-ink"}`}>
+                <Icon.mic size={18} />
+              </button>
+              <button type="submit" aria-label="Send" disabled={busy || !text.trim()} className="grid h-9 w-9 place-items-center rounded-full bg-ink text-bg disabled:opacity-40">
+                <Icon.send size={17} />
+              </button>
+            </div>
+          </div>
         </form>
       </div>
     </div>

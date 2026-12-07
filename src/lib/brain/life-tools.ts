@@ -116,9 +116,9 @@ export const LIFE_TOOLS: Anthropic.Beta.BetaToolUnion[] = [
   },
   {
     name: "delegate_task",
-    description: "Hand a task to a team member: marks it waiting on them and assigns it in ClickUp when the task is there.",
+    description: "Hand a task to a team member: marks it waiting on them and assigns it in ClickUp when the task is there. Tasks from Nitya's ClickUp list (Nitya's Tasks) only go to Rahela with a brief; she passes them on and reports back, so naming someone else routes it to her for them.",
     strict: true,
-    input_schema: obj({ task: { ...str, description: "Task id or words from its title" }, person_name: str }),
+    input_schema: obj({ task: { ...str, description: "Task id or words from its title" }, person_name: str, brief: { ...nstr, description: "A short brief for the person (what done looks like, deadline), or null" } }),
   },
   {
     name: "complete_task",
@@ -315,8 +315,8 @@ export async function runLifeTool(name: string, input: Input): Promise<string> {
       if (!task) return "I couldn't find that task.";
       const { data: person } = await db.from("people").select("id, name").ilike("name", `%${String(input.person_name)}%`).limit(1).maybeSingle();
       if (!person) return `I don't have ${input.person_name} in the team list yet.`;
-      const note = await delegateTaskTo(task.id, person.id);
-      return `"${task.title}" is now with ${person.name}.${note}`;
+      const note = await delegateTaskTo(task.id, person.id, (input.brief as string | null) ?? null);
+      return note.includes("Sent to Rahela") ? `"${task.title}" is with Rahela.${note}` : `"${task.title}" is now with ${person.name}.${note}`;
     }
     case "complete_task": {
       const task = await findTask(String(input.task));

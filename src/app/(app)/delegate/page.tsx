@@ -5,6 +5,7 @@ import { PageHeader, Section, Empty } from "@/components/ui/Page";
 import { Submit } from "@/components/ui/Submit";
 import { OpenMartha } from "@/components/martha/OpenMartha";
 import { LaneDot, SuggestionList } from "@/components/life/blocks";
+import { TaskClear } from "@/components/life/TaskClear";
 import { db, iAmWaitingOn, myOpenTasks, suggestions } from "@/lib/life/data";
 import { since } from "@/lib/life/format";
 import { delegateTo, refreshSuggestions, takeBack } from "../life-actions";
@@ -19,6 +20,7 @@ async function DelegateContent() {
   ]);
   const team = (people ?? []) as unknown as { id: string; name: string; role: string | null; strengths: string | null; businesses: { name: string } | null }[];
   const suggestedIds = new Set(sugg.map((s) => s.tasks?.id));
+  const rahela = team.find((p) => /^rahela/i.test(p.name));
   const candidates = mine.filter((t) => !suggestedIds.has(t.id) && t.lane !== "family" && t.lane !== "fitness").slice(0, 25);
 
   return (
@@ -68,22 +70,38 @@ async function DelegateContent() {
           {candidates.length && team.length ? (
             <ul>
               {candidates.map((t) => (
-                <li key={t.id} className="row flex-wrap">
+                <li key={t.id} className="row flex-wrap items-start">
                   <LaneDot lane={t.lane} />
                   <span className="min-w-0 flex-1">
                     <span className="block text-sm">{t.title}</span>
-                    <span className="block text-[11px] text-muted">{t.business?.name ?? ""}</span>
+                    <span className="block text-[11px] text-muted">{[t.business?.name, t.source === "clickup" ? "Nitya's Tasks: goes via Rahela" : null].filter(Boolean).join(" · ")}</span>
                   </span>
-                  <form action={delegateTo.bind(null, t.id)} className="flex gap-1.5">
-                    <select name="person_id" className="field h-8 w-40 py-0 text-xs" aria-label={`Delegate "${t.title}" to`}>
-                      {team.map((p) => (
-                        <option key={p.id} value={p.id}>
-                          {p.name}
-                        </option>
-                      ))}
-                    </select>
-                    <button className="btn-quiet btn-sm">Hand off</button>
-                  </form>
+                  <div className="flex w-full flex-wrap items-start gap-1.5 pl-5 sm:w-auto sm:pl-0">
+                    {t.source === "clickup" ? (
+                      rahela ? (
+                        <form action={delegateTo.bind(null, t.id)} className="flex w-full flex-wrap gap-1.5 sm:w-auto">
+                          <input type="hidden" name="person_id" value={rahela.id} />
+                          <input name="brief" className="field h-8 min-w-0 flex-1 py-0 text-xs sm:w-56" placeholder="Brief for Rahela (who, by when)" aria-label={`Brief for Rahela on "${t.title}"`} />
+                          <button className="btn-quiet btn-sm">Send to Rahela</button>
+                        </form>
+                      ) : (
+                        <span className="text-[11px] text-muted">Add Rahela to the team list to hand these off.</span>
+                      )
+                    ) : (
+                      <form action={delegateTo.bind(null, t.id)} className="flex flex-wrap gap-1.5">
+                        <select name="person_id" className="field h-8 w-40 py-0 text-xs" aria-label={`Delegate "${t.title}" to`}>
+                          {team.map((p) => (
+                            <option key={p.id} value={p.id}>
+                              {p.name}
+                            </option>
+                          ))}
+                        </select>
+                        <input name="brief" className="field h-8 w-44 py-0 text-xs" placeholder="Brief (optional)" aria-label={`Brief for "${t.title}"`} />
+                        <button className="btn-quiet btn-sm">Hand off</button>
+                      </form>
+                    )}
+                    <TaskClear taskId={t.id} title={t.title} />
+                  </div>
                 </li>
               ))}
             </ul>
