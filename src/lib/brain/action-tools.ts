@@ -181,8 +181,9 @@ async function callPerson(input: Record<string, unknown>): Promise<string> {
   const prev = await getState<Relay>(key);
   if (prev && prev.message === message && Date.now() - prev.at < 2 * 60_000) return `Already calling ${prev.name} with that message.`;
   await setState(key, { name: match?.name ?? name, message, at: Date.now() } satisfies Relay);
-  // No first-message override (the agent must allow overrides for that); the relay prompt delivers it.
-  await callNumber(e164);
+  // Martha opens with the message itself (needs "First message" override allowed on the agent's Security tab).
+  const first = (match?.name ?? name).split(" ")[0];
+  await callNumber(e164, `Hi ${first}, this is Martha calling for Nitya. ${message}`);
   return `Calling ${match?.name ?? name} now. I'll give the message and note anything they say back for Nitya.`;
 }
 
