@@ -1,6 +1,7 @@
 import { safeEqual } from "@/lib/connectors/store";
-import { runMartha } from "@/lib/brain/martha";
-import { passphraseState, toMarthaHistory, voiceCallerAllowed, type OaiMessage } from "@/lib/voice/history";
+import { runMartha, type MarthaTurn } from "@/lib/brain/martha";
+import { passphraseState, phoneLines, toMarthaHistory, voiceCallerAllowed, type OaiMessage } from "@/lib/voice/history";
+import { activeRelay, runRelay } from "@/lib/voice/relay";
 import { getState, setState } from "@/lib/connectors/store";
 
 export const maxDuration = 120;
@@ -24,6 +25,9 @@ export async function POST(req: Request, ctx: { params: Promise<{ path: string[]
   if (path.join("/").replace(/^v1\//, "") !== "chat/completions") return Response.json({ error: { message: "not found" } }, { status: 404 });
   const body = (await req.json()) as { messages: OaiMessage[]; stream?: boolean; model?: string };
   const messages = body.messages ?? [];
+  // Martha phoned someone for Nitya: that call only delivers the message, with no tools.
+  const relay = await activeRelay(phoneLines(messages).called);
+  if (relay) return answer(body, () => runRelay(relay, withSilence(toMarthaHistory(messages))), (onText) => runRelay(relay, withSilence(toMarthaHistory(messages)), onText));
   let allowed = voiceCallerAllowed(messages, process.env.NITYA_PHONE);
   {
     // Diagnostics without personal data: which phone lines the agent sent (last 2 digits only).
@@ -55,18 +59,35 @@ export async function POST(req: Request, ctx: { params: Promise<{ path: string[]
       ? { ...t, content: process.env.VOICE_PASSPHRASE.split("|").filter(Boolean).reduce((c, p) => c.replace(new RegExp(p.trim().replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "gi"), "(passphrase)"), t.content as string) }
       : t,
   );
+  const PRIVATE = gate ?? "Sorry, this is a private line. Goodbye.";
+  const run = (onText?: (t: string) => void) => {
+    if (!allowed) {
+      onText?.(PRIVATE);
+      return Promise.resolve(PRIVATE);
+    }
+    return runMartha(withSilence(history), { via: "voice", onText });
+  };
+  return answer(body, () => run(), run);
+}
+
+function withSilence(history: MarthaTurn[]) {
   if (!history.length || history[history.length - 1].role !== "user") history.push({ role: "user", content: "(silence)" });
+  return history;
+}
+
+/** Answers in OpenAI Chat Completions shape, streamed (SSE) when ElevenLabs asks for it. */
+function answer(body: { stream?: boolean; model?: string }, once: () => Promise<string>, streamed: (onText: (t: string) => void) => Promise<string>) {
   const id = `chatcmpl-${crypto.randomUUID()}`;
   const created = Math.floor(Date.now() / 1000);
   const model = body.model ?? "martha";
-
-  const PRIVATE = gate ?? "Sorry, this is a private line. Goodbye.";
-
   if (!body.stream) {
-    const text = allowed ? await runMartha(history, { via: "voice" }) : PRIVATE;
-    return Response.json({ id, object: "chat.completion", created, model, choices: [{ index: 0, message: { role: "assistant", content: text }, finish_reason: "stop" }] });
+    return once()
+      .catch((e) => {
+        console.error("voice-llm failed", e);
+        return "Sorry, I lost my train of thought. Could you say that again?";
+      })
+      .then((text) => Response.json({ id, object: "chat.completion", created, model, choices: [{ index: 0, message: { role: "assistant", content: text }, finish_reason: "stop" }] }));
   }
-
   const enc = new TextEncoder();
   const stream = new ReadableStream({
     async start(controller) {
@@ -74,10 +95,9 @@ export async function POST(req: Request, ctx: { params: Promise<{ path: string[]
         controller.enqueue(enc.encode(`data: ${JSON.stringify({ id, object: "chat.completion.chunk", created, model, choices: [{ index: 0, delta, finish_reason: finish }] })}\n\n`));
       send({ role: "assistant" });
       try {
-        if (!allowed) send({ content: PRIVATE });
-        else await runMartha(history, { via: "voice", onText: (t) => send({ content: t }) });
+        await streamed((t) => send({ content: t }));
       } catch (e) {
-        console.error("voice-llm runMartha failed", e);
+        console.error("voice-llm failed", e);
         send({ content: "Sorry, I lost my train of thought. Could you say that again? " });
       }
       send({}, "stop");

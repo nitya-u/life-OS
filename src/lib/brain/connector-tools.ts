@@ -162,7 +162,7 @@ export async function runConnectorTool(name: string, input: Input, ctx: { via: V
       const { lo, hi } = istRange(String(input.from_date), String(input.to_date));
       const { data } = await db
         .from("calendar_events")
-        .select("title, starts_at, ends_at, all_day, location, kind, status, attendees, calendars(summary, connected_accounts(external_account_id))")
+        .select("id, title, starts_at, ends_at, all_day, location, kind, status, attendees, calendars(summary, connected_accounts(external_account_id))")
         .lte("starts_at", hi)
         .gte("ends_at", lo)
         .neq("status", "cancelled")
@@ -172,7 +172,7 @@ export async function runConnectorTool(name: string, input: Input, ctx: { via: V
       return JSON.stringify(
         (data ?? []).map((e) => {
           const cal = e.calendars as unknown as { summary: string | null; connected_accounts: { external_account_id: string } | null } | null;
-          return { title: e.title, start: fmt(e.starts_at), end: fmt(e.ends_at), all_day: e.all_day, kind: e.kind, where: e.location, calendar: cal?.summary, account: cal?.connected_accounts?.external_account_id, attendees: ((e.attendees as { email?: string }[]) ?? []).length };
+          return { event_id: e.id, title: e.title, start: fmt(e.starts_at), end: fmt(e.ends_at), all_day: e.all_day, kind: e.kind, where: e.location, calendar: cal?.summary, account: cal?.connected_accounts?.external_account_id, attendees: ((e.attendees as { email?: string }[]) ?? []).length };
         }),
       );
     }
@@ -222,7 +222,7 @@ export async function runConnectorTool(name: string, input: Input, ctx: { via: V
         .select("id")
         .single();
       if (error) throw error;
-      return `Drafted for Nitya's approval (not sent). Approve in Haven: ${env.appBaseUrl()}/?approve=${data.id}`;
+      return `Drafted, not sent (draft_id ${data.id}). Nitya can approve in Haven: ${env.appBaseUrl()}/?approve=${data.id}, or say "send it" after you read it back.`;
     }
     case "health_today": {
       const days = Number(input.days ?? 7) || 7;

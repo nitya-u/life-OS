@@ -20,6 +20,15 @@ export function toMarthaHistory(messages: OaiMessage[]): MarthaTurn[] {
 }
 
 
+/** Last 10 digits of a phone number, the key used to match numbers across formats. */
+export const last10 = (s: string | null | undefined) => (s ?? "").replace(/\D/g, "").slice(-10);
+
+/** The Caller:/Called: numbers the ElevenLabs agent put in its system prompt ("" when absent). */
+export function phoneLines(messages: OaiMessage[]): { caller: string; called: string } {
+  const sys = messages.filter((m) => m.role === "system").map((m) => flat(m.content)).join("\n");
+  return { caller: last10(sys.match(/^\s*Caller:\s*(.*)$/im)?.[1]), called: last10(sys.match(/^\s*Called:\s*(.*)$/im)?.[1]) };
+}
+
 const digits = (s: string | undefined) => {
   const d = (s ?? "").replace(/\D/g, "");
   return d.length >= 7 ? d : "";

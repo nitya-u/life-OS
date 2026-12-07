@@ -25,8 +25,14 @@ export async function signedSessionUrl(): Promise<string> {
  */
 export async function callNitya(firstMessage?: string): Promise<{ callSid?: string }> {
   const to = process.env.NITYA_PHONE;
+  if (!to) throw new Error("Calling isn't set up yet (NITYA_PHONE missing)");
+  return callNumber(to, firstMessage);
+}
+
+/** Martha rings any number (E.164) from Haven's Twilio number. */
+export async function callNumber(to: string, firstMessage?: string): Promise<{ callSid?: string }> {
   const phoneId = process.env.ELEVENLABS_PHONE_NUMBER_ID;
-  if (!to || !phoneId) throw new Error("Calling isn't set up yet (NITYA_PHONE / ELEVENLABS_PHONE_NUMBER_ID missing)");
+  if (!phoneId) throw new Error("Calling isn't set up yet (ELEVENLABS_PHONE_NUMBER_ID missing)");
   return el<{ callSid?: string }>("/convai/twilio/outbound-call", {
     method: "POST",
     body: JSON.stringify({

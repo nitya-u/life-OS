@@ -162,3 +162,20 @@ describe("voice passphrase, several phrases", () => {
   it("accepts it spelled out", () => expect(passphraseState([u("H. A. V. E. N.")], p)).toBe("ok"));
   it("rejects something else", () => expect(passphraseState([u("heaven")], p)).toBe("ask"));
 });
+
+describe("voice actions", () => {
+  it("reads caller and called numbers from the agent prompt", async () => {
+    const { phoneLines, last10 } = await import("../src/lib/voice/history");
+    const msgs = [{ role: "system" as const, content: "You are Martha.\nCaller: +18446506866\nCalled: +91 98765 43210" }];
+    expect(phoneLines(msgs)).toEqual({ caller: "8446506866", called: "9876543210" });
+    expect(phoneLines([{ role: "system", content: "nothing" }])).toEqual({ caller: "", called: "" });
+    expect(last10("+91-98765-43210")).toBe("9876543210");
+  });
+  it("converts IST wall-clock times", async () => {
+    const { istInstant, istWall, ACTION_TOOLS } = await import("../src/lib/brain/action-tools");
+    expect(istInstant("2026-12-08T16:30")).toBe("2026-12-08T11:00:00.000Z");
+    expect(istWall("2026-12-08T11:00:00.000Z")).toBe("2026-12-08T16:30:00");
+    expect(() => istInstant("tomorrow")).toThrow();
+    expect(ACTION_TOOLS.map((t) => ("name" in t ? t.name : ""))).toEqual(["send_draft", "calendar_change", "call_person"]);
+  });
+});
