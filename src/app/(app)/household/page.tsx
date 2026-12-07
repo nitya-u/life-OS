@@ -128,7 +128,7 @@ async function HouseholdContent() {
               </label>
               <Submit>Add</Submit>
             </form>
-            <p className="mt-2 text-[11px] text-muted">Policy and account numbers go in the encrypted vault, never here. Passwords never go in Haven.</p>
+            <p className="mt-2 text-[11px] text-muted">Policy and account numbers go in Documents (in Notion). Passwords stay in Apple Passwords.</p>
           </details>
         </Section>
       </div>

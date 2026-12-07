@@ -28,7 +28,7 @@ export default function PrivacyPage() {
       <h2>Storage and security</h2>
       <p>
         Data is stored in a private database (Supabase, Mumbai region) accessible only to the owner. Sign-in tokens are
-        encrypted at rest. Government ID numbers, insurance policy numbers and passwords are deliberately not stored.
+        encrypted at rest. Passwords, PINs, card security codes and one-time codes are never stored.
       </p>
       <h2>Google user data</h2>
       <p>

@@ -26,7 +26,7 @@ async function json<T>(r: Response): Promise<T> {
   return j as T;
 }
 
-/** The encrypted document vault. Numbers and scans need Face ID / a passkey (5 minutes per unlock). */
+/** Documents (stored in Notion). Numbers and scans need Face ID / a passkey (5 minutes per unlock). */
 export function Vault() {
   const [items, setItems] = useState<Item[] | null>(null);
   const [shown, setShown] = useState<Record<string, Revealed>>({});
@@ -50,7 +50,7 @@ export function Vault() {
     try {
       const opts = await json<Record<string, unknown> & { setup?: boolean }>(await fetch("/api/passkey/unlock"));
       if (opts.setup) {
-        if (!confirm("Set up Face ID (a passkey) for your vault on this device?")) return false;
+        if (!confirm("Set up Face ID (a passkey) for your documents on this device?")) return false;
         const reg = await json<Parameters<typeof startRegistration>[0]["optionsJSON"]>(await fetch("/api/passkey/register"));
         const response = await startRegistration({ optionsJSON: reg });
         await json(await fetch("/api/passkey/register", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ response, label: navigator.platform }) }));
@@ -100,7 +100,7 @@ export function Vault() {
   }
 
   async function remove(id: string, title: string) {
-    if (!confirm(`Delete ${title} from the vault?`)) return;
+    if (!confirm(`Delete ${title} from Documents?`)) return;
     try {
       await withUnlock(() => fetch(`/api/vault/${id}`, { method: "DELETE" }).then((x) => json(x)));
       load();
@@ -194,7 +194,7 @@ export function Vault() {
             <button type="button" onClick={() => setAdding(false)} className="btn-quiet">
               Cancel
             </button>
-            <button className="btn">Save encrypted</button>
+            <button className="btn">Save to Notion</button>
           </div>
         </form>
       ) : (

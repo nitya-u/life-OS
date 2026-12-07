@@ -178,7 +178,7 @@ async function PartnerHome() {
                 <input name="renews_on" type="date" className="field" aria-label="Renews on" />
               </div>
               <input name="provider" placeholder="Provider" className="field" />
-              <input name="notes" placeholder="Notes (no policy or account numbers; those go in Nitya's vault)" className="field" />
+              <input name="notes" placeholder="Notes (no policy or account numbers; those go in Nitya's Documents)" className="field" />
               <Submit>Save</Submit>
             </form>
           </details>

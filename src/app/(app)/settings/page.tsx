@@ -196,8 +196,8 @@ async function SettingsContent({ searchParams }: PageProps<"/settings">) {
           </details>
         </Section>
 
-        <Section title="Vault">
-          <p className="text-sm text-muted">Passport, PAN, bank details and scans, encrypted and locked behind Face ID.</p>
+        <Section title="Documents">
+          <p className="text-sm text-muted">Passport, PAN, bank details and scans, kept in Notion and shown here behind Face ID.</p>
           <a href="/vault" className="btn-quiet btn-sm mt-3 inline-flex">Open vault</a>
         </Section>
       </div>
