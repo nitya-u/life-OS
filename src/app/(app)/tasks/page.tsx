@@ -319,36 +319,30 @@ function TaskRow({ t, tab, team, rahela, now }: { t: Row; tab: Tab; team: { id: 
   );
 }
 
-/** Nitya's Tasks (ClickUp) only go to Rahela, with a brief; anything else can go to anyone on the team. */
+/**
+ * Hand a task to anyone on the team (Nitya, 8 Dec): it stays in Nitya's Tasks assigned to Rahela, who tracks it,
+ * and the person gets the brief with the full context on Slack from Nitya.
+ */
 function HandOff({ t, team, rahela }: { t: Row; team: { id: string; name: string }[]; rahela: { id: string; name: string } | null }) {
-  const viaRahela = t.source === "clickup";
-  if (viaRahela && !rahela) return null;
-  if (!viaRahela && !team.length) return null;
-  const first = viaRahela ? rahela! : (t.suggested ?? null);
+  if (!team.length) return null;
+  const first = t.suggested ?? rahela ?? null;
   return (
     <details className="group">
-      <summary className="btn-quiet btn-sm cursor-pointer list-none [&::-webkit-details-marker]:hidden">{viaRahela ? "Send to Rahela…" : first ? `Hand to ${first.name}…` : "Hand off…"}</summary>
+      <summary className="btn-quiet btn-sm cursor-pointer list-none [&::-webkit-details-marker]:hidden">{first ? `Hand to ${first.name.split(" ")[0]}…` : "Hand off…"}</summary>
       <form action={delegateTo.bind(null, t.id)} className="mt-2 w-full space-y-2 rounded-lg border border-line bg-surface p-2.5 sm:w-96">
-        {viaRahela ? (
-          <>
-            <input type="hidden" name="person_id" value={rahela!.id} />
-            <p className="text-[11px] text-muted">From Nitya&apos;s Tasks, so it goes to Rahela: it moves to her own ClickUp list with you still on it, and she gets your brief with the full context in ClickUp and on Slack. Her ClickUp replies show here.</p>
-          </>
-        ) : (
-          <>
-            <select name="person_id" defaultValue={first?.id} className="field h-8 py-0 text-xs" aria-label={`Hand "${t.title}" to`}>
-              {team.map((p) => (
-                <option key={p.id} value={p.id}>
-                  {p.name}
-                </option>
-              ))}
-            </select>
-            <p className="text-[11px] text-muted">It moves to their own ClickUp list with you still on it, and they get your brief with the full context in ClickUp and on Slack.</p>
-          </>
-        )}
-        <textarea name="brief" rows={2} className="field w-full resize-y text-sm" placeholder={viaRahela ? "Brief for Rahela: who should do it, by when, what good looks like" : "Brief (optional): what you need and by when"} aria-label={`Brief for "${t.title}"`} />
+        <select name="person_id" defaultValue={first?.id} className="field h-8 py-0 text-xs" aria-label={`Hand "${t.title}" to`}>
+          {team.map((p) => (
+            <option key={p.id} value={p.id}>
+              {p.name}
+            </option>
+          ))}
+        </select>
+        <p className="text-[11px] text-muted">
+          They get your brief with the full context on Slack from you. In ClickUp it stays in Nitya&apos;s Tasks, assigned to {rahela ? "Rahela" : "your EA"} to track, with a note saying who has it.
+        </p>
+        <textarea name="brief" rows={2} className="field w-full resize-y text-sm" placeholder="Brief: what you need and by when" aria-label={`Brief for "${t.title}"`} />
         <Submit className="btn btn-sm" pending="Handing off…">
-          {viaRahela ? "Send to Rahela" : "Hand off"}
+          Hand off
         </Submit>
       </form>
     </details>

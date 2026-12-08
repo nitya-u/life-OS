@@ -17,10 +17,12 @@ const HAVEN_LINK = /https?:\/\/(www\.)?nityaumat\.com\/[^\s)]*/gi;
 /** Takes any Haven link out of text that goes to the team. */
 export function stripHavenLinks(text: string): string {
   return text
+    .replace(/\[[^\]]*\]\(https?:\/\/(www\.)?nityaumat\.com\/[^)]*\)/gi, "")
     .split("\n")
     .filter((line) => !/^\s*https?:\/\/(www\.)?nityaumat\.com\//i.test(line))
     .join("\n")
     .replace(HAVEN_LINK, "")
+    .replace(/[ \t]+\n/g, "\n")
     .replace(/\n{3,}/g, "\n\n")
     .trim();
 }

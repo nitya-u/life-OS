@@ -29,3 +29,10 @@ describe("handoff text", () => {
     expect(stripHavenLinks("a\nhttps://nityaumat.com/inbox?x=1\nsee https://www.nityaumat.com/tasks here")).toBe("a\nsee  here");
   });
 });
+
+describe("stripHavenLinks on ClickUp markdown", () => {
+  it("drops markdown links to Haven", () => {
+    const md = "Body.\n\nFrom meeting: X\n\\> quote\n[https://www.nityaumat.com/inbox?thread=9e](https://www.nityaumat.com/inbox?thread=9e)\n\n(Added by Martha)";
+    expect(stripHavenLinks(md)).toBe("Body.\n\nFrom meeting: X\n\\> quote\n\n(Added by Martha)");
+  });
+});

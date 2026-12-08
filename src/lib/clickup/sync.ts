@@ -18,6 +18,7 @@ type Ctx = {
   businesses: { id: string; slug: string; name: string }[];
   peopleByCu: Map<string, string>; // clickup user id -> people.id
   meCuId: string | null;
+  rahelaCuId: string | null;
   fields: CuField[];
 };
 
@@ -25,7 +26,7 @@ async function context(): Promise<Ctx> {
   const db = adminClient();
   const [{ data: businesses }, { data: people }, fields, meCuId] = await Promise.all([
     db.from("businesses").select("id, slug, name"),
-    db.from("people").select("id, clickup_user_id").not("clickup_user_id", "is", null),
+    db.from("people").select("id, name, clickup_user_id").not("clickup_user_id", "is", null),
     listFields(env.clickupTasksListId()),
     myClickUpId(),
   ]);
@@ -33,11 +34,12 @@ async function context(): Promise<Ctx> {
     businesses: businesses ?? [],
     peopleByCu: new Map((people ?? []).map((p) => [String(p.clickup_user_id), p.id])),
     meCuId,
+    rahelaCuId: (people ?? []).find((p) => /^rahela/i.test(String(p.name)))?.clickup_user_id ?? null,
     fields,
   };
 }
 
-export async function myClickUpId(): Promise<string | null> {
+async function myClickUpId(): Promise<string | null> {
   const cached = await getState<{ id: string }>("clickup.me");
   if (cached) return cached.id;
   const { user } = await cu<{ user: { id: number; email: string; username: string } }>("/user");
@@ -47,9 +49,7 @@ export async function myClickUpId(): Promise<string | null> {
 }
 
 function rowFromTask(t: CuTask, ctx: Ctx) {
-  // A handed-off task has the teammate and Nitya (co-assignee) on it: the teammate is who it waits on.
-  const ids = t.assignees.map((a) => String(a.id));
-  const assignee = ids.find((id) => id !== ctx.meCuId) ?? ids[0] ?? null;
+  const assignee = t.assignees[0] ? String(t.assignees[0].id) : null;
   const delegated = !!assignee && assignee !== ctx.meCuId;
   const status: HavenStatus = t.archived ? "dropped" : statusFromClickUp(t.status);
   return {
@@ -78,9 +78,11 @@ async function upsertTasks(tasks: CuTask[], ctx: Ctx): Promise<number> {
   let n = 0;
   for (const t of tasks) {
     const row = rowFromTask(t, ctx);
-    const { data: existing } = await db.from("tasks").select("id").eq("external_id", t.id).maybeSingle();
+    const { data: existing } = await db.from("tasks").select("id, assignee_id, owner").eq("external_id", t.id).maybeSingle();
     if (existing) {
-      const { error } = await db.from("tasks").update(row).eq("id", existing.id);
+      // Handed to a teammate but tracked under Rahela in ClickUp: Haven keeps waiting on the teammate.
+      const keepPerson = existing.owner === "delegate" && existing.assignee_id && ctx.rahelaCuId && row.assignee_clickup_id === ctx.rahelaCuId;
+      const { error } = await db.from("tasks").update(keepPerson ? { ...row, assignee_id: existing.assignee_id } : row).eq("id", existing.id);
       if (error) throw new Error(`tasks update: ${error.message}`);
     } else {
       const { data, error } = await db
@@ -107,30 +109,6 @@ export async function pullTasks(): Promise<number> {
   return n;
 }
 
-async function isKnown(externalId: string): Promise<boolean> {
-  const { data } = await adminClient().from("tasks").select("id").eq("external_id", externalId).maybeSingle();
-  return !!data;
-}
-
-/** Teammates' lists: only the tasks Haven already follows (handed off by Nitya), never their other work. */
-export async function pullTeamLists(): Promise<number> {
-  const { teamListIds } = await import("./team");
-  let n = 0;
-  for (const listId of await teamListIds()) {
-    const since = await getState<{ at: number }>(`clickup.pull.${listId}`);
-    const started = Date.now();
-    const tasks = await listTasks(listId, { updatedSince: since ? since.at - 60_000 : started - 7 * 86400_000 });
-    const { data: known } = tasks.length
-      ? await adminClient().from("tasks").select("external_id").in("external_id", tasks.map((t) => t.id))
-      : { data: [] };
-    const ids = new Set((known ?? []).map((k) => k.external_id));
-    const mine = tasks.filter((t) => ids.has(t.id));
-    if (mine.length) n += await upsertTasks(mine, await context());
-    await setState(`clickup.pull.${listId}`, { at: started });
-  }
-  return n;
-}
-
 /** One task, after a webhook. Deleted tasks become "dropped". */
 export async function pullTask(taskId: string, deleted = false): Promise<void> {
   const db = adminClient();
@@ -138,14 +116,9 @@ export async function pullTask(taskId: string, deleted = false): Promise<void> {
     await db.from("tasks").update({ status: "dropped", synced_at: new Date().toISOString() }).eq("external_id", taskId);
     return;
   }
-  // Tasks outside "Nitya's Tasks" only matter when Haven already follows them (ones he handed to a teammate's list).
-  if (!(await isKnown(taskId))) {
-    const t = await getTask(taskId);
-    if (t.list.id !== env.clickupTasksListId()) return;
-    await upsertTasks([t], await context());
-    return;
-  }
-  await upsertTasks([await getTask(taskId)], await context());
+  const t = await getTask(taskId);
+  if (t.list.id !== env.clickupTasksListId()) return;
+  await upsertTasks([t], await context());
 }
 
 /**
@@ -173,10 +146,24 @@ export async function pushTasks(limit = 40): Promise<{ created: number; updated:
     .order("created_at", { ascending: true })
     .limit(limit);
 
+  // Category (Strategic / Operational / Growth) from the nature of the task, so Martha's tasks arrive filed like Nitya's own.
+  const uncategorised = (fresh ?? []).filter((t) => !t.category);
+  if (uncategorised.length) {
+    const { classifyCategories } = await import("./category");
+    const cats = await classifyCategories(uncategorised);
+    for (const t of uncategorised) {
+      const c = cats.get(t.id);
+      if (!c) continue;
+      t.category = c;
+      await db.from("tasks").update({ category: c }).eq("id", t.id);
+    }
+  }
+
   for (const t of fresh ?? []) {
     try {
       const biz = (t.businesses as unknown as { slug: string; name: string } | null) ?? null;
-      const assignee = (t.people as unknown as { clickup_user_id: string | null } | null)?.clickup_user_id;
+      // Everything Nitya hands off is tracked in his list under Rahela (Nitya, 8 Dec); the teammate hears on Slack.
+      const assignee = t.owner === "delegate" ? (ctx.rahelaCuId ?? null) : (t.people as unknown as { clickup_user_id: string | null } | null)?.clickup_user_id;
       const thread = t.threads as unknown as { subject: string | null; source: string } | null;
       const custom_fields: { id: string; value: unknown }[] = [];
       const companyOpt = company ? companyOptionFor(biz, company.type_config?.options ?? []) : null;
@@ -198,16 +185,9 @@ export async function pushTasks(limit = 40): Promise<{ created: number; updated:
           custom_fields,
         },
       });
-      let homeList = listId;
-      if (t.owner === "delegate" && t.assignee_id && assignee) {
-        // Handed off before it reached ClickUp: file it straight in the teammate's own list.
-        const { moveTaskToPerson } = await import("./team");
-        const { data: person } = await db.from("people").select("id, name, clickup_user_id, clickup_list_id").eq("id", t.assignee_id).single();
-        if (person) homeList = await moveTaskToPerson(created.id, person, ctx.meCuId).catch(() => listId);
-      }
       await db
         .from("tasks")
-        .update({ external_id: created.id, external_url: created.url, clickup_list_id: homeList, synced_at: new Date().toISOString(), sync_error: null })
+        .update({ external_id: created.id, external_url: created.url, clickup_list_id: listId, synced_at: new Date().toISOString(), sync_error: null })
         .eq("id", t.id);
       result.created++;
     } catch (e) {
@@ -302,6 +282,17 @@ export async function pullLatestComment(clickupTaskId: string): Promise<void> {
     const { notifyNitya } = await import("../notify");
     await notifyNitya({ title: `${latest.user.username} on "${task.title}"`, body: latest.comment_text.trim().slice(0, 300), url: "/tasks?tab=team", tag: `task-${task.id}` }).catch(() => undefined);
   }
+}
+
+/**
+ * Fills the task's "Note" text column in Nitya's list (he adds it himself), e.g.
+ * "Delegated to Sahil on 8 Dec: …". Does nothing until the column exists.
+ */
+export async function setTaskNote(clickupTaskId: string, note: string): Promise<boolean> {
+  const field = (await listFields(env.clickupTasksListId())).find((f) => /^notes?$/i.test(f.name.trim()) && /text/.test(f.type));
+  if (!field) return false;
+  await cu(`/task/${clickupTaskId}/field/${field.id}`, { method: "POST", body: { value: note.slice(0, 2000) } });
+  return true;
 }
 
 export async function commentOnTask(clickupTaskId: string, text: string): Promise<void> {
@@ -403,6 +394,49 @@ export async function webhookSecret(): Promise<string | null> {
   return decryptSecret(s.secret);
 }
 
+/**
+ * Tasks Martha filed earlier without a Category (or with a Haven link in the description, which the
+ * team can't open): fill the Category and clean the description. A small batch per run.
+ */
+export async function fillMarthaTaskFields(limit = 25): Promise<{ categorised: number; cleaned: number }> {
+  const db = adminClient();
+  const { data: rows } = await db
+    .from("tasks")
+    .select("id, title, details, external_id")
+    .neq("source", "clickup")
+    .not("external_id", "is", null)
+    .is("category", null)
+    .not("status", "in", "(done,dropped)")
+    .order("created_at", { ascending: false })
+    .limit(limit);
+  if (!rows?.length) return { categorised: 0, cleaned: 0 };
+  const field = (await listFields(env.clickupTasksListId())).find((f) => f.name.toLowerCase() === "category");
+  const { classifyCategories } = await import("./category");
+  const { stripHavenLinks } = await import("../life/handoff-text");
+  const cats = await classifyCategories(rows);
+  let categorised = 0;
+  let cleaned = 0;
+  for (const r of rows) {
+    const c = cats.get(r.id);
+    if (!c) continue;
+    try {
+      const opt = field?.type_config?.options?.find((o) => o.name?.toLowerCase() === c.toLowerCase());
+      if (field && opt) await cu(`/task/${r.external_id}/field/${field.id}`, { method: "POST", body: { value: opt.id } });
+      const t = await cu<{ description?: string | null; text_content?: string | null }>(`/task/${r.external_id}`);
+      const text = t.text_content ?? t.description ?? "";
+      if (/nityaumat\.com/i.test(text)) {
+        await cu(`/task/${r.external_id}`, { method: "PUT", body: { description: stripHavenLinks(text) } });
+        cleaned++;
+      }
+      await db.from("tasks").update({ category: c, synced_at: new Date().toISOString() }).eq("id", r.id);
+      categorised++;
+    } catch (e) {
+      console.error("fillMarthaTaskFields", r.id, e);
+    }
+  }
+  return { categorised, cleaned };
+}
+
 /** Everything the 5-minute job does for ClickUp. */
 export async function runClickUp(): Promise<Record<string, unknown>> {
   if (!env.clickupToken()) return { skipped: "not connected" };
@@ -410,7 +444,7 @@ export async function runClickUp(): Promise<Record<string, unknown>> {
   out.webhook = await ensureWebhooks().catch((e) => `error: ${e}`);
   out.pulled = await pullTasks();
   out.pushed = await pushTasks();
-  out.team = await pullTeamLists().catch((e) => `error: ${e}`);
+  out.fields = await fillMarthaTaskFields().catch((e) => `error: ${e}`);
   const lastPeople = await getState<{ at: number }>("clickup.people");
   if (!lastPeople || Date.now() - lastPeople.at > 6 * 3600_000) {
     out.people = await syncPeople();
