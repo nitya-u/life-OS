@@ -4,6 +4,7 @@ import { Icon } from "@/components/ui/icons";
 import { serverClient } from "@/lib/supabase/server";
 import { NavLink } from "./NavLink";
 import { OpenMartha } from "@/components/martha/OpenMartha";
+import { CallMartha } from "@/components/martha/CallDock";
 
 const statusColor = (s: string | null) => (s === "red" ? "var(--bad)" : s === "amber" ? "var(--warn)" : s === "green" ? "var(--good)" : "var(--faint)");
 
@@ -37,7 +38,7 @@ const MAIN = [
   { href: "/week", label: "Week plan", icon: Icon.week },
   { href: "/goals", label: "Goals", icon: Icon.goals },
   { href: "/delegate", label: "Delegate", icon: Icon.delegate },
-  { href: "/inbox", label: "Inbox", icon: Icon.inbox },
+  { href: "/tasks", label: "Tasks", icon: Icon.inbox },
 ];
 const LIFE = [
   { href: "/health", label: "Health", icon: Icon.health },
@@ -58,6 +59,9 @@ export function Sidebar() {
       <OpenMartha className="mx-1 flex items-center gap-2 rounded-lg border border-line bg-raised px-3 py-2 text-left text-sm text-muted hover:text-ink">
         <Icon.spark size={15} /> Ask Martha…
       </OpenMartha>
+      <CallMartha className="mx-1 -mt-3 flex items-center gap-2 rounded-lg border border-line bg-raised px-3 py-2 text-left text-sm text-muted hover:text-ink">
+        <Icon.mic size={15} /> Call Martha
+      </CallMartha>
       <nav className="space-y-0.5" aria-label="Main">
         {MAIN.map((n) => (
           <NavLink key={n.href} href={n.href}>

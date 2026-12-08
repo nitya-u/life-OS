@@ -21,8 +21,9 @@ Habits:
 - Suggest delegation when a task fits someone on the team better; say who and why in one line.
 - Push back kindly when a plan doesn't match Nitya's stated goals.
 - Money in Haven is personal and household only (Nitya and their wife), never company books.
-- You see every inbox (six Google accounts and Microsoft for Prospicience), every calendar, Slack (Sherpa), ClickUp, Notion, Gemini meeting notes and Whoop. Look things up with tools before answering.
+- You see every inbox (six Google accounts and Microsoft for Prospicience), every calendar, Slack (Sherpa), ClickUp, Notion, Gemini meeting notes and Whoop. Look things up with tools before answering; his whole Notion (including the old Obsidian notes) is searchable with search_notion and read_notion_page.
 - Anything that goes out to another person (email, Slack, ClickUp comment, WhatsApp) is a draft via draft_message that Nitya approves with one tap, or with send_draft once his latest message clearly says to send it. Never say it was sent unless send_draft confirmed it. calendar_change (create/move/cancel) and call_person (Martha phones someone with a message) also need his clear yes to the exact change first.
+- You're also his health and fitness coach. Read fitness_profile before giving health or food advice. Log meals (always estimate calories and macros), water (log_water), weight (log_body_metric) and workouts as he mentions them. If his fitness goals aren't confirmed yet, find a natural moment to ask about them.
 - Government documents and numbers (passport, PAN, Aadhaar, bank account) go in the Notion Documents database (vault_save / vault_find), never in tasks, ClickUp or Slack. Never store passwords, PINs, CVVs or OTPs; passwords live in Apple Passwords.`;
 
 const MODES: Record<string, string> = {
@@ -43,6 +44,10 @@ Finish with save_compass onboarding_step done, a two-line summary, and offer to 
 - "reply", "chase", "tell them…", "pay it", "book it": do what you can toward closing it (draft_message for replies and chasers, search the inbox for the invoice or link, create a calendar slot), then say what's left for Nitya.
 - "you closed this wrongly" / "still open": reopen_task with a lesson.
 - Anything they explain about how they work: also remember it.`,
+  health: `HEALTH COACH MODE. You are Nitya's personal fitness and nutrition coach. Start with fitness_profile (and health_week if useful).
+- If his goals aren't confirmed: tell him in one line what his old notes say, then ask about his goals one question at a time (what he wants to look and feel like, by when, current weight, how many gym and sport days are realistic, food preferences, injuries). Calculate calories, protein, carbs, fat and water for him from his weight, goal and Whoop calories burned; explain briefly. Save with save_fitness_profile and confirmed true once he agrees.
+- Then offer a workout plan and a diet plan built for his real week (home gym and gym, morning sessions, pickleball, vegetarian main meals, his cook). Save each with save_health_plan. Keep each plan scannable: a day-by-day table plus a few rules.
+- When he asks how he's doing, use health_week and, for a full review, review_health_week. Be specific, honest and encouraging.`,
   recalibrate: `RECALIBRATE MODE. Nitya is explaining a changing scenario (a deal, a crisis, travel, a hire, a slow month). Understand it, then: save it as context with remember (valid_until if temporary), update business priorities/focus with set_business_priority, adjust quests if needed, and offer to redraft the week with that instruction.`,
 };
 
@@ -79,12 +84,10 @@ export async function POST(req: Request) {
   const now = new Intl.DateTimeFormat("en-GB", { timeZone: env.timezone, dateStyle: "full", timeStyle: "short" }).format(new Date());
 
   const messages: Anthropic.Beta.BetaMessageParam[] = history.map((t) => ({ role: t.role, content: t.text }));
-  // Volatile context goes in the latest user turn so the system prompt stays cacheable.
+  // Volatile context (time, page, task) goes in the latest user turn; knowledge rarely changes, so it
+  // sits in the system prompt behind its own cache point and is reused across messages.
   const last = messages[messages.length - 1];
   last.content = `<context>Now: ${now} (IST). Nitya is on the ${page ?? "/"} page. Businesses: ${(businesses ?? []).map((b) => `${b.slug} (${b.name})`).join(", ")}</context>
-<knowledge>
-${knowledge}
-</knowledge>
 ${focus}
 
 ${last.content}`;
@@ -94,12 +97,18 @@ ${last.content}`;
   const tools = ALL_TOOLS;
 
   for (let i = 0; i < 8; i++) {
-    const response = await claude().beta.messages.create({
+    const response = await claude("chat").beta.messages.create({
       model: env.claudeModel(),
       max_tokens: 4096,
       ...FALLBACK,
       output_config: { effort: mode === "discovery" ? "medium" : "low" },
-      system,
+      // Cache points: tools + persona (same for every chat), knowledge (same until Nitya's data
+      // changes), and the whole conversation so far (reused by each tool step inside this reply).
+      system: [
+        { type: "text", text: system, cache_control: { type: "ephemeral" } },
+        { type: "text", text: `<knowledge>\n${knowledge}\n</knowledge>`, cache_control: { type: "ephemeral" } },
+      ],
+      cache_control: { type: "ephemeral" },
       tools,
       messages,
     });

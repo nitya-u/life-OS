@@ -1,8 +1,10 @@
 import { NextResponse, after } from "next/server";
 import { firstDelivery, hmacHex, safeEqual } from "@/lib/connectors/store";
 import { captureSlackMessage, type SlackMessageEvent } from "@/lib/slack/slack";
+import { handleMarthaDm } from "@/lib/slack/chat";
 
-export const maxDuration = 60;
+// Martha answering a Slack DM can take a while with tools.
+export const maxDuration = 300;
 
 /** Slack Events API. Signature: v0=HMAC-SHA256(signing secret, "v0:{ts}:{body}"). Must answer within 3s. */
 export async function POST(req: Request) {
@@ -20,7 +22,15 @@ export async function POST(req: Request) {
   if (body.event.type === "message") {
     const team = body.team_id;
     const ev = body.event;
-    after(() => captureSlackMessage(team, ev).then(() => undefined, () => undefined));
+    // Nitya's DM with Martha is a chat with her; everything else is captured like mail.
+    after(async () => {
+      try {
+        if (ev.channel_type === "im" && (await handleMarthaDm(team, ev)) === "handled") return;
+        await captureSlackMessage(team, ev);
+      } catch (e) {
+        console.error("slack event failed", String((e as Error).message ?? e));
+      }
+    });
   }
   return NextResponse.json({ ok: true });
 }

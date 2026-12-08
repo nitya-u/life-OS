@@ -1,20 +1,82 @@
 import "server-only";
 import { adminClient } from "@/lib/supabase/admin";
-import { assignTask, commentOnTask } from "@/lib/clickup/sync";
+import { assignTask, commentOnTask, setTaskNote } from "@/lib/clickup/sync";
+import { cu } from "@/lib/clickup/client";
+import { postAsNitya } from "@/lib/slack/slack";
+import { contextLines, handoffComment, handoffSlack, stripHavenLinks, type HandoffInput } from "./handoff-text";
 
-type Person = { id: string; name: string; clickup_user_id?: string | null };
+type Person = { id: string; name: string; clickup_user_id?: string | null; slack_user_id?: string | null };
+
+type TaskRow = {
+  id: string;
+  title: string;
+  details: string | null;
+  due_at: string | null;
+  source_quote: string | null;
+  source_thread_id: string | null;
+  external_id: string | null;
+  external_url: string | null;
+};
+
+/** Everything a teammate needs, read from the task and the conversation it came from. */
+async function handoffInput(task: TaskRow, brief: string | null): Promise<HandoffInput> {
+  const db = adminClient();
+  let source: HandoffInput["source"] = null;
+  if (task.source_thread_id) {
+    const [{ data: thread }, { data: msgs }] = await Promise.all([
+      db.from("threads").select("source, subject").eq("id", task.source_thread_id).maybeSingle(),
+      db
+        .from("messages")
+        .select("direction, from_name, from_email, to_emails, cc_emails, sent_at, body_text, snippet")
+        .eq("thread_id", task.source_thread_id)
+        .order("sent_at", { ascending: false })
+        .limit(10),
+    ]);
+    const lastIn = (msgs ?? []).find((m) => m.direction === "inbound") ?? msgs?.[0];
+    if (thread) {
+      const people = new Set<string>();
+      for (const m of msgs ?? []) for (const e of [m.from_email, ...((m.to_emails as string[]) ?? []), ...((m.cc_emails as string[]) ?? [])]) if (e) people.add(e.toLowerCase());
+      if (lastIn?.from_email) people.delete(lastIn.from_email.toLowerCase());
+      const { data: accts } = await db.from("connected_accounts").select("external_account_id");
+      for (const a of accts ?? []) people.delete(String(a.external_account_id).toLowerCase());
+      source = {
+        kind: thread.source,
+        subject: thread.subject,
+        fromName: lastIn?.from_name ?? null,
+        fromEmail: lastIn?.from_email ?? null,
+        at: lastIn?.sent_at ?? null,
+        excerpt: lastIn?.body_text ?? lastIn?.snippet ?? null,
+        others: [...people].slice(0, 6),
+      };
+    }
+  }
+  return { title: task.title, details: task.details, brief, due: task.due_at, quote: task.source_quote, source, clickupUrl: task.external_url };
+}
+
+/** Replaces Haven links in the ClickUp description with the written-out context. */
+async function rewriteDescription(externalId: string, h: HandoffInput): Promise<void> {
+  const t = await cu<{ description?: string | null; text_content?: string | null }>(`/task/${externalId}`);
+  const current = t.text_content ?? t.description ?? "";
+  const cleaned = stripHavenLinks(current);
+  const hasContext = /Where it came from:/.test(cleaned);
+  const next = hasContext ? cleaned : [cleaned, contextLines({ ...h, details: cleaned.includes((h.details ?? "").slice(0, 40)) ? null : h.details }).join("\n")].filter(Boolean).join("\n\n");
+  if (next.trim() !== current.trim()) await cu(`/task/${externalId}`, { method: "PUT", body: { description: next } });
+}
 
 /** Nitya's EA. Every task from Nitya's ClickUp list goes through her (Nitya, 7 Dec). */
 export async function findRahela(): Promise<Person | null> {
-  const { data } = await adminClient().from("people").select("*").ilike("name", "rahela%").limit(1).maybeSingle();
+  // There can be more than one "Rahela" (a manual entry and the ClickUp Team Directory one):
+  // prefer the one ClickUp knows, or assigning the task there silently does nothing.
+  const { data } = await adminClient().from("people").select("*").ilike("name", "rahela%").order("clickup_user_id", { ascending: true, nullsFirst: false }).limit(1).maybeSingle();
   return (data as Person | null) ?? null;
 }
 
 /**
- * Hands a task to a team member: marks it waiting on them in Haven and, when the task
- * lives in ClickUp, assigns it there too.
- * Tasks from Nitya's ClickUp list only ever go to Rahela, with a brief: she hands them on
- * to the right person and reports back. Asking for anyone else routes it to her, naming them.
+ * Hands a task to a team member (Nitya, 8 Dec):
+ *  - in ClickUp it stays in "Nitya's Tasks" (teammates can't open his space), assigned to Rahela, who tracks it,
+ *    with the brief and context as a comment and the Note column saying who has it,
+ *  - the person gets the brief with the full context on Slack from Nitya (no Haven links: they can't open Haven),
+ *  - in Haven it waits on that person.
  * Returns a short note on what happened (empty when nothing to say).
  */
 export async function delegateTaskTo(taskId: string, personId: string, brief?: string | null): Promise<string> {
@@ -24,18 +86,13 @@ export async function delegateTaskTo(taskId: string, personId: string, brief?: s
     db.from("people").select("*").eq("id", personId).single(),
   ]);
   if (!task || !wanted) throw new Error("Task or person not found");
-
-  let person = wanted as Person;
-  let note = "";
-  const viaRahela = task.source === "clickup";
-  if (viaRahela) {
-    const rahela = await findRahela();
-    if (!rahela) throw new Error("Tasks from Nitya's Tasks go to Rahela, but she isn't in the team list yet.");
-    if (rahela.id !== person.id) note = ` Sent to Rahela to pass to ${person.name}.`;
-    const forWho = rahela.id === person.id ? "" : `Please get ${person.name} on this. `;
-    brief = `${forWho}${brief?.trim() || ""}`.trim() || null;
-    person = rahela;
-  }
+  const person = wanted as Person;
+  const first = person.name.split(" ")[0];
+  const rahela = await findRahela();
+  const isRahela = rahela?.id === person.id;
+  brief = brief?.trim() || null;
+  const today = new Date().toLocaleDateString("en-IN", { day: "numeric", month: "short", timeZone: "Asia/Calcutta" });
+  const note = `${isRahela ? "With Rahela" : `Delegated to ${person.name}`} on ${today}${brief ? `: ${brief}` : ""}`;
 
   await db
     .from("tasks")
@@ -44,18 +101,35 @@ export async function delegateTaskTo(taskId: string, personId: string, brief?: s
       status: "waiting",
       assignee_id: person.id,
       waiting_since: new Date().toISOString(),
-      ...(brief ? { details: [task.details, `Brief for ${person.name}: ${brief}`].filter(Boolean).join("\n") } : {}),
+      details: [task.details, note].filter(Boolean).join("\n"),
     })
     .eq("id", task.id);
   await db.from("delegation_suggestions").update({ status: "accepted", decided_at: new Date().toISOString() }).eq("task_id", task.id).eq("status", "suggested");
-  if (!task.external_id) return note;
-  try {
-    if (person.clickup_user_id) await assignTask(task.id, person.clickup_user_id);
-    if (brief) await commentOnTask(task.external_id, `${brief}\n(Please report back to Nitya when done.)`);
-    return `${note}${person.clickup_user_id ? " Assigned in ClickUp too." : ""}`;
-  } catch (e) {
-    return `${note} (ClickUp didn't take it: ${(e as Error).message})`;
+
+  let out = "";
+  const h = await handoffInput(task as TaskRow, brief);
+  if (task.external_id) {
+    try {
+      if (rahela?.clickup_user_id) await assignTask(task.id, rahela.clickup_user_id);
+      await rewriteDescription(task.external_id, h).catch((e) => console.error("handoff description", e));
+      const forWho = isRahela ? "" : `Delegated to ${person.name} (sent to them on Slack). Rahela, please track it.\n`;
+      await commentOnTask(task.external_id, `${forWho}${handoffComment(h)}`);
+      const filled = await setTaskNote(task.external_id, note).catch(() => false);
+      out += rahela?.clickup_user_id ? ` In ClickUp it stays in your list, assigned to Rahela${filled ? ", with the note filled" : ""}.` : "";
+    } catch (e) {
+      out += ` (ClickUp didn't take it: ${(e as Error).message})`;
+    }
   }
+  // Nitya pressed "send" on this brief, so it goes to them on Slack from him, with the whole context.
+  if (person.slack_user_id) {
+    try {
+      await postAsNitya(person.slack_user_id, handoffSlack({ ...h, clickupUrl: isRahela ? h.clickupUrl : null }, first));
+      out = ` Sent to ${first} on Slack.${out}`;
+    } catch (e) {
+      out += ` (Slack didn't send: ${(e as Error).message})`;
+    }
+  } else if (!isRahela) out += ` ${first} isn't linked to Slack, so they haven't been told yet.`;
+  return out;
 }
 
 /** How Nitya clears a task that shouldn't be on his list, teaching Martha when he says why. */

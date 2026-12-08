@@ -64,3 +64,13 @@ export function dayLabel(ymd: string, opts: Intl.DateTimeFormatOptions = { weekd
 
 /** Current time in ms; a named helper so render code reads clearly (server components render per request). */
 export const nowMs = () => Date.now();
+
+/** "3d overdue", "due today", "due Fri", "due 12 Jan". */
+export function dueLabel(iso: string, now = Date.now()): { text: string; bad: boolean } {
+  const days = Math.round((Date.parse(iso) - now) / 86_400_000);
+  if (days < -1) return { text: `${-days}d overdue`, bad: true };
+  if (days <= 0) return { text: "due today", bad: true };
+  if (days === 1) return { text: "due tomorrow", bad: false };
+  if (days < 7) return { text: `due ${new Intl.DateTimeFormat("en-IN", { timeZone: TZ, weekday: "short" }).format(new Date(iso))}`, bad: false };
+  return { text: `due ${new Intl.DateTimeFormat("en-IN", { timeZone: TZ, day: "numeric", month: "short" }).format(new Date(iso))}`, bad: false };
+}

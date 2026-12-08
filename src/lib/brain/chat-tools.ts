@@ -3,6 +3,7 @@ import type Anthropic from "@anthropic-ai/sdk";
 import { adminClient } from "../supabase/admin";
 import { indexItem, searchEverything } from "../search-index";
 import { dueToTimestamp } from "./extract-prompt";
+import { findNotionPages, readNotionPage } from "../notion/index-all";
 
 const str = { type: "string" } as const;
 const nstr = { type: ["string", "null"] } as const;
@@ -51,15 +52,25 @@ export const CHAT_TOOLS: Anthropic.Beta.BetaToolUnion[] = [
   },
   {
     name: "log_expense",
-    description: "Log a personal or household expense (Haven tracks Nitya's and their wife's money, not company books). Guess a short category like Groceries, Eating out, Travel, Home, Kids, Health, Shopping, Bills.",
+    description: "Log a personal or household expense that has actually been paid (Haven tracks Nitya's and Aishu's money, not company books). For EMIs, staff, insurance, SIPs and other fixed costs use mark_fixed_paid instead. Guess a short category like Groceries, Eating out, Travel, Home, Kids, Health, Shopping, Bills.",
     strict: true,
-    input_schema: obj({ amount: { type: "number" }, currency: { type: "string", enum: ["INR", "USD"] }, merchant: nstr, category: nstr, paid_by: { type: "string", enum: ["nitya", "partner", "joint"] } }),
+    input_schema: obj({ amount: { type: "number" }, currency: { type: "string", enum: ["INR", "USD"] }, merchant: nstr, category: nstr, paid_by: { type: "string", enum: ["nitya", "partner", "joint"] }, account: { anyOf: [{ type: "string", enum: ["nitya", "aishu", "huf", "joint"] }, { type: "null" }], description: "Bank account it came out of, if known" } }),
   },
   {
     name: "search_memory",
-    description: "Search everything captured (emails, tasks, journal, meals...) by meaning and keywords.",
+    description: "Search everything captured (emails, tasks, journal, meals, and every page of Nitya's Notion including his old Obsidian notes) by meaning and keywords.",
     strict: true,
     input_schema: obj({ query: str }),
+  },
+  {
+    name: "search_notion",
+    description: "Search only Nitya's Notion workspace (businesses, goals, health, money, personal life, his imported Obsidian notes). Returns matching pages with snippets and ids for read_notion_page.",
+    input_schema: obj({ query: str }),
+  },
+  {
+    name: "read_notion_page",
+    description: "Read the full text of one Notion page, by the id from search_notion or by its exact title.",
+    input_schema: obj({ page: str }),
   },
 ];
 
@@ -133,6 +144,7 @@ export async function runChatTool(name: string, input: Input): Promise<string> {
         merchant: (input.merchant as string) ?? null,
         category: (input.category as string) ?? null,
         paid_by: (input.paid_by as string) ?? "nitya",
+        account: (input.account as string) ?? null,
         household: true,
         source: "chat",
       });
@@ -142,6 +154,21 @@ export async function runChatTool(name: string, input: Input): Promise<string> {
     case "search_memory": {
       const hits = await searchEverything(String(input.query), { limit: 8 });
       return JSON.stringify(hits.map((h) => ({ type: h.source_table, when: h.occurred_at, text: h.content.slice(0, 800) })));
+    }
+    case "search_notion": {
+      const q = String(input.query ?? "");
+      const hits = await searchEverything(q, { limit: 8, tables: ["notion_pages"] });
+      const ids = [...new Set(hits.map((h) => h.source_id))];
+      const { data: pages } = ids.length ? await adminClient().from("notion_pages").select("id, notion_id, title, url").in("id", ids) : { data: [] };
+      const byId = new Map((pages ?? []).map((p) => [p.id, p]));
+      const out = hits.map((h) => ({ id: byId.get(h.source_id)?.notion_id, title: byId.get(h.source_id)?.title, url: byId.get(h.source_id)?.url, snippet: h.content.slice(0, 600) }));
+      if (out.length) return JSON.stringify(out);
+      const titles = await findNotionPages(q, 8);
+      return titles.length ? JSON.stringify(titles.map((t) => ({ id: t.notion_id, title: t.title, url: t.url }))) : "No Notion pages matched.";
+    }
+    case "read_notion_page": {
+      const page = await readNotionPage(String(input.page ?? ""));
+      return page ? JSON.stringify({ title: page.title, url: page.url, content: page.content.slice(0, 15_000) }) : "I couldn't find that Notion page.";
     }
     default:
       throw new Error(`Unknown tool ${name}`);

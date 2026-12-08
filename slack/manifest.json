@@ -1,27 +1,66 @@
 {
   "display_information": {
     "name": "Haven",
-    "description": "Martha, Nitya's assistant: reads DMs and mentions, drafts replies Nitya approves.",
+    "description": "Martha, Nitya's assistant: chat with her in this DM; she reads DMs and mentions and drafts replies Nitya approves.",
     "background_color": "#000000"
   },
   "features": {
-    "bot_user": { "display_name": "Martha", "always_online": false }
+    "bot_user": {
+      "display_name": "Martha",
+      "always_online": true
+    },
+    "app_home": {
+      "home_tab_enabled": false,
+      "messages_tab_enabled": true,
+      "messages_tab_read_only_enabled": false
+    }
   },
   "oauth_config": {
-    "redirect_urls": ["https://www.nityaumat.com/api/slack/callback"],
+    "redirect_urls": [
+      "https://www.nityaumat.com/api/slack/callback"
+    ],
     "scopes": {
-      "bot": ["users:read", "users:read.email", "channels:read", "groups:read", "im:read", "mpim:read", "team:read"],
+      "bot": [
+        "users:read",
+        "users:read.email",
+        "channels:read",
+        "groups:read",
+        "im:read",
+        "mpim:read",
+        "team:read",
+        "chat:write",
+        "im:history",
+        "im:write"
+      ],
       "user": [
-        "channels:history", "groups:history", "im:history", "mpim:history",
-        "channels:read", "groups:read", "im:read", "mpim:read",
-        "users:read", "users:read.email", "chat:write", "reactions:read", "search:read"
+        "channels:history",
+        "groups:history",
+        "im:history",
+        "mpim:history",
+        "channels:read",
+        "groups:read",
+        "im:read",
+        "mpim:read",
+        "users:read",
+        "users:read.email",
+        "chat:write",
+        "reactions:read",
+        "search:read"
       ]
     }
   },
   "settings": {
     "event_subscriptions": {
       "request_url": "https://www.nityaumat.com/api/webhooks/slack",
-      "user_events": ["message.im", "message.mpim", "message.channels", "message.groups"]
+      "user_events": [
+        "message.im",
+        "message.mpim",
+        "message.channels",
+        "message.groups"
+      ],
+      "bot_events": [
+        "message.im"
+      ]
     },
     "org_deploy_enabled": false,
     "socket_mode_enabled": false,

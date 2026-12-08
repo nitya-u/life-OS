@@ -161,7 +161,7 @@ async function calendarChange(input: Record<string, unknown>): Promise<string> {
   return `Moved "${ev.title}" to ${say(startIso)}${others ? "; attendees were sent the update" : ""}.`;
 }
 
-export type Relay = { name: string; message: string; at: number; noteId?: string };
+export type Relay = { name: string; message: string; at: number; noteId?: string; opening?: string };
 
 async function callPerson(input: Record<string, unknown>): Promise<string> {
   const db = adminClient();
@@ -180,10 +180,13 @@ async function callPerson(input: Record<string, unknown>): Promise<string> {
   // A retried request must not ring them twice.
   const prev = await getState<Relay>(key);
   if (prev && prev.message === message && Date.now() - prev.at < 2 * 60_000) return `Already calling ${prev.name} with that message.`;
-  await setState(key, { name: match?.name ?? name, message, at: Date.now() } satisfies Relay);
+  const full = match?.name ?? name;
+  // "Aishwarya (Aishu)" -> "Aishu": greet people by the name Nitya uses.
+  const first = full.match(/\(([^)]+)\)/)?.[1]?.trim() || full.split(" ")[0];
+  const opening = `Hi ${first}, this is Martha calling for Nitya. ${message}`;
+  await setState(key, { name: full, message, at: Date.now(), opening } satisfies Relay);
   // Martha opens with the message itself (needs "First message" override allowed on the agent's Security tab).
-  const first = (match?.name ?? name).split(" ")[0];
-  await callNumber(e164, `Hi ${first}, this is Martha calling for Nitya. ${message}`);
+  await callNumber(e164, opening);
   return `Calling ${match?.name ?? name} now. I'll give the message and note anything they say back for Nitya.`;
 }
 

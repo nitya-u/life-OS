@@ -1,4 +1,5 @@
 import "server-only";
+import { pushTaskNow } from "@/lib/clickup/sync";
 import type Anthropic from "@anthropic-ai/sdk";
 import { adminClient } from "../supabase/admin";
 import { draftWeekPlan, nextPlanningWeek } from "../life/planner";
@@ -6,12 +7,15 @@ import { triageTasks } from "../life/triage";
 import { weekStartIST, ymdIST } from "../life/format";
 import { LANES } from "../life/lanes";
 import { delegateTaskTo } from "../life/delegate";
+import { moneyMonth } from "../life/data";
+import { logIncome, markFixedPaid, type IncomeKind } from "../money/book";
 
 const str = { type: "string" } as const;
 const nstr = { type: ["string", "null"] } as const;
 const nnum = { type: ["number", "null"] } as const;
 const lane = { type: "string", enum: [...LANES] } as const;
 const owner = { type: "string", enum: ["nitya", "partner", "joint"] } as const;
+const account = { anyOf: [{ type: "string", enum: ["nitya", "aishu", "huf", "joint"] }, { type: "null" }], description: "Which bank account: nitya, aishu, huf or joint" } as const;
 
 function obj(properties: Record<string, unknown>) {
   return { type: "object" as const, properties, required: Object.keys(properties), additionalProperties: false };
@@ -136,6 +140,13 @@ export const LIFE_TOOLS: Anthropic.Beta.BetaToolUnion[] = [
     }),
   },
   {
+    name: "set_task_horizon",
+    description:
+      "Rank a task by how far out it lives. today = must go out today (e.g. a client proposal); week = normal; long = runs over days or is stuck on something outside Nitya's control (e.g. tax waiting on funds); auto = let Haven decide again. waiting_on says what it's stuck on ('funds', 'Sahil's numbers'), or an empty string.",
+    strict: true,
+    input_schema: obj({ task: { ...str, description: "Task id or words from its title" }, horizon: { type: "string", enum: ["today", "week", "long", "auto"] }, waiting_on: { ...str, description: "What it's blocked on, or empty string" } }),
+  },
+  {
     name: "reopen_task",
     description: "Reopen a task that was closed by mistake (e.g. Martha closed it from a later email but it isn't actually done).",
     strict: true,
@@ -149,9 +160,23 @@ export const LIFE_TOOLS: Anthropic.Beta.BetaToolUnion[] = [
   },
   {
     name: "add_recurring",
-    description: "Add a fixed household expense or regular personal income (rent, EMI, school fees, salary/drawings). Personal and household only.",
+    description:
+      "Add a fixed household cost (EMI, staff, school fees, insurance, SIP) or an expected income. Fixed costs only count as spent once ticked paid (mark_fixed_paid); expected income never counts until it lands (log_income). Set personal false for money that passes through but isn't the family's own cost, like Rahela's salary (paid by the HUF, repaid by the businesses).",
     strict: true,
-    input_schema: obj({ name: str, kind: { type: "string", enum: ["expense", "income"] }, amount: { type: "number" }, currency: { type: "string", enum: ["INR", "USD"] }, cadence: { type: "string", enum: ["weekly", "monthly", "quarterly", "yearly"] }, category: nstr, owner, next_due: nstr }),
+    input_schema: obj({ name: str, kind: { type: "string", enum: ["expense", "income"] }, amount: { type: "number" }, currency: { type: "string", enum: ["INR", "USD"] }, cadence: { type: "string", enum: ["monthly", "quarterly", "yearly"] }, category: nstr, owner, next_due: nstr, due_day: { type: ["integer", "null"], description: "Day of month for monthly costs" }, account, personal: { type: "boolean" } }),
+  },
+  {
+    name: "mark_fixed_paid",
+    description: "Tick a fixed cost as paid for this month, only when Nitya or Aishu says it has actually gone out. Never assume a fixed cost was paid.",
+    strict: true,
+    input_schema: obj({ fixed_cost: { ...str, description: "Name (or id) of the fixed cost, e.g. 'Home loan EMI'" }, amount: { ...nnum, description: "Only if a different amount was paid" }, paid_on: { ...nstr, description: "YYYY-MM-DD, default today" }, account }),
+  },
+  {
+    name: "log_income",
+    description:
+      "Record money that actually landed in an account. kind: income for new money into the family (a business paying the HUF, Aishu's business paying her); transfer for moves between their own accounts (HUF paying Nitya's or Aishu's salary, savings into joint); reimbursement for businesses repaying the HUF for Rahela. Never log expected or planned income.",
+    strict: true,
+    input_schema: obj({ amount: { type: "number" }, from_name: nstr, account, kind: { type: "string", enum: ["income", "transfer", "reimbursement", "refund", "interest", "other"] }, received_on: { ...nstr, description: "YYYY-MM-DD, default today" } }),
   },
   {
     name: "add_investment",
@@ -161,7 +186,7 @@ export const LIFE_TOOLS: Anthropic.Beta.BetaToolUnion[] = [
   },
   {
     name: "money_summary",
-    description: "Summarise this month's personal money: income, fixed costs, spending by category, investments, goals.",
+    description: "This month's personal money: income actually received, which fixed costs are paid and which are still due, other spending by category, statement lines waiting for approval, investments, goals.",
     strict: true,
     input_schema: obj({}),
   },
@@ -206,6 +231,18 @@ async function findTask(ref: string) {
 export async function runLifeTool(name: string, input: Input): Promise<string> {
   const db = adminClient();
   switch (name) {
+    case "set_task_horizon": {
+      const t = await findTask(String(input.task));
+      if (!t) return "No open task matches that.";
+      const h = String(input.horizon);
+      const waiting = s(input.waiting_on);
+      const { error } = await db
+        .from("tasks")
+        .update({ horizon: h === "auto" ? null : h, blocked_on: waiting ?? (h === "long" ? undefined : null), horizon_set_at: new Date().toISOString() })
+        .eq("id", t.id);
+      if (error) throw error;
+      return `"${t.title}" is now ${h === "auto" ? "ranked automatically" : h === "long" ? "a long-run item" : h === "today" ? "a today item" : "this week's work"}${waiting ? `, waiting on ${waiting}` : ""}.`;
+    }
     case "remember": {
       let personId: string | null = null;
       if (s(input.person_name)) {
@@ -322,12 +359,14 @@ export async function runLifeTool(name: string, input: Input): Promise<string> {
       const task = await findTask(String(input.task));
       if (!task) return "I couldn't find that task.";
       await db.from("tasks").update({ status: "done", completed_at: new Date().toISOString(), closed_by: "chat", closed_reason: (input.note as string | null) ?? null }).eq("id", task.id);
+      await pushTaskNow(task.id);
       return `Done: ${task.title}.`;
     }
     case "not_a_task": {
       const task = await findTask(String(input.task));
       if (!task) return "I couldn't find that task.";
       await db.from("tasks").update({ status: "dropped", closed_by: "chat", closed_reason: "Not a task" }).eq("id", task.id);
+      await pushTaskNow(task.id);
       if (input.lesson) await db.from("martha_notes").insert({ kind: "preference", body: String(input.lesson), example: task.title, source: "taught", confidence: 0.9 });
       return input.lesson ? `Dropped "${task.title}" and I'll remember: ${input.lesson}` : `Dropped "${task.title}".`;
     }
@@ -335,6 +374,7 @@ export async function runLifeTool(name: string, input: Input): Promise<string> {
       const task = await findTask(String(input.task));
       if (!task) return "I couldn't find that task.";
       await db.from("tasks").update({ status: "todo", completed_at: null, closed_by: null, closed_reason: null }).eq("id", task.id);
+      await pushTaskNow(task.id);
       if (input.lesson) await db.from("martha_notes").insert({ kind: "preference", body: String(input.lesson), example: task.title, source: "taught", confidence: 0.9 });
       return `Reopened "${task.title}".`;
     }
@@ -353,9 +393,24 @@ export async function runLifeTool(name: string, input: Input): Promise<string> {
         category: s(input.category),
         owner: String(input.owner ?? "joint"),
         next_due: s(input.next_due),
+        due_day: typeof input.due_day === "number" ? input.due_day : null,
+        account: s(input.account),
+        personal: input.personal !== false,
       });
       if (error) throw error;
-      return "Added.";
+      return input.kind === "income" ? "Added as expected income. It counts only when it actually lands." : "Added. It shows on the monthly checklist and counts once it's ticked paid.";
+    }
+    case "mark_fixed_paid": {
+      const q = String(input.fixed_cost).trim();
+      const { data: items } = await db.from("recurring_items").select("id, name").eq("active", true).eq("kind", "expense");
+      const hit = (items ?? []).find((i) => i.id === q) ?? (items ?? []).find((i) => i.name.toLowerCase() === q.toLowerCase()) ?? (items ?? []).filter((i) => i.name.toLowerCase().includes(q.toLowerCase()))[0];
+      if (!hit) return `No fixed cost matches "${q}". Fixed costs: ${(items ?? []).map((i) => i.name).join(", ")}`;
+      const p = await markFixedPaid(db, hit.id, { amount: typeof input.amount === "number" ? input.amount : null, paidOn: s(input.paid_on), account: s(input.account), source: "chat" });
+      return `Ticked "${p.name}" as paid.${p.next_due ? ` Next due ${p.next_due}.` : ""}`;
+    }
+    case "log_income": {
+      await logIncome(db, { amount: Number(input.amount), fromName: s(input.from_name), account: s(input.account), kind: String(input.kind ?? "income") as IncomeKind, receivedOn: s(input.received_on), source: "chat" });
+      return input.kind === "income" || input.kind === "interest" ? "Logged as income received." : "Logged. It isn't counted as new income.";
     }
     case "add_investment": {
       const { error } = await db.from("investments").insert({
@@ -370,14 +425,24 @@ export async function runLifeTool(name: string, input: Input): Promise<string> {
       return "Investment recorded.";
     }
     case "money_summary": {
-      const since = `${ymdIST().slice(0, 8)}01`;
-      const [{ data: rec }, { data: exp }, { data: inv }, { data: goals }] = await Promise.all([
-        db.from("recurring_items").select("name, kind, amount, currency, cadence, owner").eq("active", true),
-        db.from("expenses").select("amount, currency, category, merchant, paid_by").is("business_id", null).gte("spent_at", `${since}T00:00:00+05:30`),
-        db.from("investments").select("name, kind, value, currency, owner"),
-        db.from("money_goals").select("name, target, saved, target_date"),
-      ]);
-      return JSON.stringify({ recurring: rec, this_month_expenses: exp, investments: inv, goals });
+      const m = await moneyMonth(db as never);
+      const { count } = await db.from("statement_lines").select("id", { count: "exact", head: true }).eq("status", "pending");
+      return JSON.stringify({
+        received_this_month: m.received,
+        receipts: m.receipts,
+        expected_income_not_counted: m.expectedIncome.map((r) => ({ name: r.name, up_to: r.amount })),
+        fixed_costs_this_month: m.checklist.map((r) => ({ name: r.name, amount: r.amount, due: r.due, paid: r.paid ? { amount: r.paid.amount, on: r.paid.paid_on, account: r.paid.account } : null, account: r.account, personal: r.personal })),
+        fixed_paid: m.fixedPaid,
+        fixed_still_to_pay: m.fixedLeft,
+        coming_later: m.later.map((r) => ({ name: r.name, amount: r.amount, next_due: r.next_due })),
+        other_spending: m.variable,
+        by_category: m.byCategory,
+        left: m.left,
+        statement_lines_waiting: count ?? 0,
+        accounts: m.accounts,
+        investments: m.investments,
+        goals: m.goals,
+      });
     }
     case "partner_requests": {
       const { data } = await db.from("partner_requests").select("id, body, kind, status, due_on, created_at, response").in("status", ["new", "accepted"]).order("created_at", { ascending: false }).limit(20);

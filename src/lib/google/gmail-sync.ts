@@ -11,6 +11,7 @@ type Account = {
   external_account_id: string; // the account's email
   business_id: string | null;
   gmail_history_id: string | null;
+  gmail_pending_threads: string[];
   send_as: string[];
 };
 
@@ -20,7 +21,7 @@ const MAX_THREADS_PER_RUN = 60; // keeps one run inside a serverless time limit
 async function loadAccount(accountId: string): Promise<Account> {
   const { data, error } = await adminClient()
     .from("connected_accounts")
-    .select("id, external_account_id, business_id, gmail_history_id, send_as")
+    .select("id, external_account_id, business_id, gmail_history_id, gmail_pending_threads, send_as")
     .eq("id", accountId)
     .single();
   if (error) throw error;
@@ -31,6 +32,11 @@ function isQuotaError(err: unknown) {
   const e = err as { code?: number; status?: number; message?: string };
   const code = e.code ?? e.status;
   return code === 429 || ((code === 403 || code === undefined) && /quota|rate ?limit/i.test(e.message ?? ""));
+}
+
+function isNotFound(err: unknown) {
+  const e = err as { code?: number; status?: number };
+  return (e.code ?? e.status) === 404;
 }
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
@@ -170,8 +176,10 @@ async function syncGmailLocked(accountId: string): Promise<GmailSyncResult> {
       }
     }
 
-    // Process at most MAX_THREADS_PER_RUN. If anything is left (overflow or quota), keep the old
-    // cursor so the next run carries on where this one stopped.
+    // Threads a previous run couldn't get to go first. The cursor always moves forward and
+    // whatever is left (overflow or quota) is queued, so a big burst of mail can't make every
+    // run redo the same first batch forever.
+    threadIds = [...new Set([...(account.gmail_pending_threads ?? []), ...threadIds])];
     const batch = threadIds.slice(0, MAX_THREADS_PER_RUN);
     const domains = await ownDomains();
     let newMessages = 0;
@@ -182,17 +190,25 @@ async function syncGmailLocked(accountId: string): Promise<GmailSyncResult> {
         newMessages += await syncThread(gmail, account, id, domains);
         done++;
       } catch (err) {
+        // A thread can vanish between the history listing and the fetch (a draft that got sent
+        // or discarded, a deleted email). Skip it rather than failing the whole run forever.
+        if (isNotFound(err)) {
+          done++;
+          continue;
+        }
         if (!isQuotaError(err)) throw err;
         quotaHit = String((err as Error).message ?? err).slice(0, 500);
         break;
       }
     }
-    const complete = !quotaHit && threadIds.length <= batch.length;
+    const remaining = threadIds.slice(done);
+    const complete = remaining.length === 0;
 
     await db
       .from("connected_accounts")
       .update({
-        gmail_history_id: complete ? nextHistoryId : account.gmail_history_id,
+        gmail_history_id: nextHistoryId,
+        gmail_pending_threads: remaining,
         last_synced_at: new Date().toISOString(),
         last_error: quotaHit ? `Paused on Gmail quota, resumes next run: ${quotaHit}` : null,
         status: "active",

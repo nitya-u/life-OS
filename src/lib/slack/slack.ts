@@ -138,6 +138,24 @@ export async function captureSlackMessage(teamId: string, ev: SlackMessageEvent)
   const mentionsMe = ev.text.includes(`<@${team.userId}>`);
   const fromMe = ev.user === team.userId;
 
+  // Nitya speaking in a channel or DM answers whatever was asked of him there before this message,
+  // even when he answers outside the thread (those messages aren't stored, so settle here).
+  if (fromMe) {
+    const at = Number(ev.ts) * 1000;
+    let q = db
+      .from("threads")
+      .update({ status: "waiting", reply_settled_at: new Date().toISOString(), reply_settled_reason: "You answered in Slack" })
+      .eq("source", "slack")
+      .eq("account_id", team.accountId)
+      .eq("status", "needs_reply")
+      .lt("last_message_at", new Date(at).toISOString());
+    // A thread reply answers that thread; a DM answers the DM; a top-level channel post answers
+    // asks in that channel from the last day only (busy channels have unrelated asks).
+    if (ev.thread_ts && !isDm) q = q.eq("external_id", externalId);
+    else q = q.like("external_id", `${ev.channel}:%`).gt("last_message_at", new Date(at - (isDm ? 7 : 1) * 86_400_000).toISOString());
+    await q;
+  }
+
   const { data: existing } = await db.from("threads").select("id, business_id, participants").eq("source", "slack").eq("account_id", team.accountId).eq("external_id", externalId).maybeSingle();
   if (!isDm && !mentionsMe && !existing) return false;
 
@@ -242,4 +260,47 @@ export async function runSlack(): Promise<Record<string, unknown>> {
   const linked = await linkPeople(acct.id);
   await setState("slack.people", { at: Date.now() });
   return { linked };
+}
+
+// ---- Martha's own DM with Nitya (bot user) --------------------------------------------
+
+/** The DM channel between Martha's bot user and Nitya, opened once and remembered. Null if Slack lacks the bot scopes. */
+export async function marthaDm(teamId?: string): Promise<{ team: string; channel: string; botToken: string; userId: string } | null> {
+  const acct = await slackAccount();
+  if (!acct || (teamId && acct.team !== teamId)) return null;
+  const team = await teamState(acct.team);
+  const botToken = await getSecret(acct.id, "bot_token");
+  if (!team || !botToken) return null;
+  const key = `slack.${acct.team}.marthaDm`;
+  const saved = await getState<{ channel?: string; tokenTail: string; failedAt?: number }>(key);
+  // Without the bot scopes (app not reinstalled yet) don't retry on every DM: once an hour.
+  if (!saved?.channel && saved?.tokenTail === botToken.slice(-6) && saved.failedAt && Date.now() - saved.failedAt < 3600_000) return null;
+  // A reinstall gives a new bot token: re-open the DM then (cheap, idempotent).
+  if (saved?.channel && saved.tokenTail === botToken.slice(-6)) return { team: acct.team, channel: saved.channel, botToken, userId: team.userId };
+  try {
+    const r = await slackApi<{ channel: { id: string } }>("conversations.open", botToken, { users: team.userId });
+    await setState(key, { channel: r.channel.id, tokenTail: botToken.slice(-6) });
+    return { team: acct.team, channel: r.channel.id, botToken, userId: team.userId };
+  } catch (e) {
+    console.error("slack martha dm unavailable", String((e as Error).message ?? e));
+    await setState(key, { tokenTail: botToken.slice(-6), failedAt: Date.now() });
+    return null;
+  }
+}
+
+/** Markdown from Claude -> Slack mrkdwn. */
+export function toMrkdwn(md: string): string {
+  return md
+    .replace(/\[([^\]]+)\]\((https?:[^)\s]+)\)/g, "<$2|$1>")
+    .replace(/\*\*([^*]+)\*\*/g, "*$1*")
+    .replace(/^#{1,6}\s+(.+)$/gm, "*$1*")
+    .replace(/^\s*[-*]\s+/gm, "• ");
+}
+
+/** Martha messages Nitya in their Slack DM. Returns false when Slack isn't set up for it. */
+export async function slackToNitya(text: string): Promise<boolean> {
+  const dm = await marthaDm();
+  if (!dm) return false;
+  await slackApi("chat.postMessage", dm.botToken, { channel: dm.channel, text: toMrkdwn(text), unfurl_links: false });
+  return true;
 }

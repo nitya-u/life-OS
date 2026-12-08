@@ -6,8 +6,11 @@ import { adminClient } from "@/lib/supabase/admin";
 import { draftWeekPlan } from "@/lib/life/planner";
 import { triageTasks, writeBrief } from "@/lib/life/triage";
 import { pushPlanToCalendar } from "@/lib/life/calendar-push";
+import { removeTaskBlocks, scheduleTasks, type ScheduleResult } from "@/lib/life/timeblock-run";
 import { isLane } from "@/lib/life/lanes";
 import { delegateTaskTo, dismissTask, type DismissKind } from "@/lib/life/delegate";
+import { after } from "next/server";
+import { pushTaskNow } from "@/lib/clickup/sync";
 
 async function db() {
   if (!(await currentOwner())) throw new Error("Not signed in");
@@ -52,6 +55,7 @@ export async function captureExpense(form: FormData) {
     merchant: str(form, "merchant"),
     category: str(form, "category"),
     paid_by: str(form, "paid_by") ?? "nitya",
+    account: str(form, "account"),
     household: true,
     source: "manual",
   });
@@ -132,11 +136,13 @@ export async function delegateTo(taskId: string, form: FormData) {
 export async function clearTask(taskId: string, kind: DismissKind, form: FormData) {
   await db();
   await dismissTask(taskId, kind, str(form, "why"));
-  done("/delegate", "/inbox", "/today");
+  after(() => pushTaskNow(taskId));
+  done("/delegate", "/tasks", "/today");
 }
 
 export async function takeBack(taskId: string) {
   await (await db()).from("tasks").update({ owner: "me", status: "todo", assignee_id: null }).eq("id", taskId);
+  after(() => pushTaskNow(taskId));
   done("/delegate");
 }
 
@@ -161,6 +167,27 @@ export async function addPlanToCalendar(planId: string) {
   await db();
   await pushPlanToCalendar(planId);
   done("/week");
+}
+
+// ---------- Time-blocking tasks ----------
+export async function scheduleTaskBlocks(items: { id: string; minutes: number }[], weekends: boolean): Promise<ScheduleResult> {
+  await db();
+  const clean = (Array.isArray(items) ? items : []).filter((i) => typeof i?.id === "string" && Number.isFinite(i.minutes)).slice(0, 60);
+  const out = await scheduleTasks(clean, { weekends: !!weekends });
+  done("/week", "/today");
+  return out;
+}
+
+export async function unscheduleTask(taskId: string) {
+  await db();
+  await removeTaskBlocks({ taskId });
+  done("/week", "/today");
+}
+
+export async function undoTaskBatch(batchId: string) {
+  await db();
+  await removeTaskBlocks({ batchId });
+  done("/week", "/today");
 }
 
 export async function removeBlock(blockId: string) {
@@ -313,6 +340,12 @@ export async function addRecurring(form: FormData) {
     category: str(form, "category"),
     owner: str(form, "owner") ?? "joint",
     next_due: str(form, "next_due"),
+    account: str(form, "account"),
+    due_day: (() => {
+      const d = num(form, "due_day");
+      return d != null && d >= 1 && d <= 31 ? Math.round(d) : null;
+    })(),
+    personal: form.get("personal") !== "no",
   });
   done("/money");
 }
@@ -403,4 +436,21 @@ export async function removePartner(id: string) {
   await db();
   await adminClient().from("household_members").update({ active: false }).eq("id", id);
   done("/settings");
+}
+
+// ---------- Task horizon (Today / This week / Long run, and what it's stuck on) ----------
+export async function setTaskHorizon(taskId: string, horizon: string, form?: FormData) {
+  const h = horizon === "auto" ? null : (["today", "week", "long"] as const).find((x) => x === horizon) ?? null;
+  const blocked = form ? str(form, "blocked_on") : undefined;
+  const patch: Record<string, unknown> = { horizon: h, horizon_set_at: new Date().toISOString() };
+  if (blocked !== undefined) patch.blocked_on = blocked;
+  if (h !== "long" && blocked === undefined) patch.blocked_on = null;
+  await (await db()).from("tasks").update(patch).eq("id", taskId);
+  done("/", "/tasks", "/today");
+}
+
+export async function refreshBriefNow() {
+  await db();
+  await writeBrief({ syncWhoop: false });
+  done("/");
 }

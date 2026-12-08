@@ -103,7 +103,7 @@ export async function reconcileOpenTasks(limit = 24, opts: { recheckAll?: boolea
     await Promise.all(chunks.slice(i, i + 4).map(judge));
   }
   async function judge(chunk: typeof batch) {
-    const response = await claude().beta.messages.parse({
+    const response = await claude("task-closing").beta.messages.parse({
       model: env.claudeModel(),
       max_tokens: 4000,
       ...FALLBACK,

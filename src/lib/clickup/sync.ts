@@ -18,6 +18,7 @@ type Ctx = {
   businesses: { id: string; slug: string; name: string }[];
   peopleByCu: Map<string, string>; // clickup user id -> people.id
   meCuId: string | null;
+  rahelaCuId: string | null;
   fields: CuField[];
 };
 
@@ -25,7 +26,7 @@ async function context(): Promise<Ctx> {
   const db = adminClient();
   const [{ data: businesses }, { data: people }, fields, meCuId] = await Promise.all([
     db.from("businesses").select("id, slug, name"),
-    db.from("people").select("id, clickup_user_id").not("clickup_user_id", "is", null),
+    db.from("people").select("id, name, clickup_user_id").not("clickup_user_id", "is", null),
     listFields(env.clickupTasksListId()),
     myClickUpId(),
   ]);
@@ -33,6 +34,7 @@ async function context(): Promise<Ctx> {
     businesses: businesses ?? [],
     peopleByCu: new Map((people ?? []).map((p) => [String(p.clickup_user_id), p.id])),
     meCuId,
+    rahelaCuId: (people ?? []).find((p) => /^rahela/i.test(String(p.name)))?.clickup_user_id ?? null,
     fields,
   };
 }
@@ -76,9 +78,11 @@ async function upsertTasks(tasks: CuTask[], ctx: Ctx): Promise<number> {
   let n = 0;
   for (const t of tasks) {
     const row = rowFromTask(t, ctx);
-    const { data: existing } = await db.from("tasks").select("id").eq("external_id", t.id).maybeSingle();
+    const { data: existing } = await db.from("tasks").select("id, assignee_id, owner").eq("external_id", t.id).maybeSingle();
     if (existing) {
-      const { error } = await db.from("tasks").update(row).eq("id", existing.id);
+      // Handed to a teammate but tracked under Rahela in ClickUp: Haven keeps waiting on the teammate.
+      const keepPerson = existing.owner === "delegate" && existing.assignee_id && ctx.rahelaCuId && row.assignee_clickup_id === ctx.rahelaCuId;
+      const { error } = await db.from("tasks").update(keepPerson ? { ...row, assignee_id: existing.assignee_id } : row).eq("id", existing.id);
       if (error) throw new Error(`tasks update: ${error.message}`);
     } else {
       const { data, error } = await db
@@ -142,17 +146,32 @@ export async function pushTasks(limit = 40): Promise<{ created: number; updated:
     .order("created_at", { ascending: true })
     .limit(limit);
 
+  // Category (Strategic / Operational / Growth) from the nature of the task, so Martha's tasks arrive filed like Nitya's own.
+  const uncategorised = (fresh ?? []).filter((t) => !t.category);
+  if (uncategorised.length) {
+    const { classifyCategories } = await import("./category");
+    const cats = await classifyCategories(uncategorised);
+    for (const t of uncategorised) {
+      const c = cats.get(t.id);
+      if (!c) continue;
+      t.category = c;
+      await db.from("tasks").update({ category: c }).eq("id", t.id);
+    }
+  }
+
   for (const t of fresh ?? []) {
     try {
       const biz = (t.businesses as unknown as { slug: string; name: string } | null) ?? null;
-      const assignee = (t.people as unknown as { clickup_user_id: string | null } | null)?.clickup_user_id;
+      // Everything Nitya hands off is tracked in his list under Rahela (Nitya, 8 Dec); the teammate hears on Slack.
+      const assignee = t.owner === "delegate" ? (ctx.rahelaCuId ?? null) : (t.people as unknown as { clickup_user_id: string | null } | null)?.clickup_user_id;
       const thread = t.threads as unknown as { subject: string | null; source: string } | null;
       const custom_fields: { id: string; value: unknown }[] = [];
       const companyOpt = company ? companyOptionFor(biz, company.type_config?.options ?? []) : null;
       if (company && companyOpt) custom_fields.push({ id: company.id, value: companyOpt });
       const catOpt = category?.type_config?.options?.find((o) => o.name?.toLowerCase() === (t.category ?? "").toLowerCase());
       if (category && catOpt) custom_fields.push({ id: category.id, value: catOpt.id });
-      const origin = thread ? `\n\nFrom ${thread.source === "meeting" ? "meeting" : thread.source}: ${thread.subject ?? "(no subject)"}${t.source_quote ? `\n> ${t.source_quote}` : ""}\n${env.appBaseUrl()}/inbox?thread=${t.source_thread_id}` : "";
+      // No Haven link: the team can't open Haven, so the origin is written out instead.
+      const origin = thread ? `\n\nFrom ${thread.source === "meeting" ? "meeting" : thread.source}: ${thread.subject ?? "(no subject)"}${t.source_quote ? `\n> ${t.source_quote}` : ""}` : "";
       const created = await cu<CuTask>(`/list/${listId}/task`, {
         method: "POST",
         body: {
@@ -177,33 +196,57 @@ export async function pushTasks(limit = 40): Promise<{ created: number; updated:
     }
   }
 
-  // Edits made in Haven after the last sync (2 s of slack for the touch trigger).
-  const { data: edited } = await db
-    .from("tasks")
-    .select("id, external_id, title, status, priority, due_at, updated_at, synced_at")
-    .not("external_id", "is", null)
-    .not("synced_at", "is", null)
-    .limit(200);
-  for (const t of (edited ?? []).filter((x) => new Date(x.updated_at).getTime() - new Date(x.synced_at!).getTime() > 2000)) {
-    try {
-      await cu(`/task/${t.external_id}`, {
-        method: "PUT",
-        body: {
-          name: t.title,
-          status: statusToClickUp(t.status as HavenStatus, statusNames),
-          priority: t.priority,
-          due_date: t.due_at ? new Date(t.due_at).getTime() : null,
-          archived: t.status === "dropped" ? true : undefined,
-        },
-      });
-      await db.from("tasks").update({ synced_at: new Date().toISOString(), sync_error: null }).eq("id", t.id);
-      result.updated++;
-    } catch (e) {
-      result.failed++;
-      await db.from("tasks").update({ sync_error: String(e).slice(0, 500), synced_at: new Date().toISOString() }).eq("id", t.id);
-    }
+  // Edits made in Haven after the last sync (2 s of slack for the touch trigger). The comparison runs in
+  // the database (tasks_pending_push), not on an arbitrary page of rows: with ~1,500 ClickUp tasks a plain
+  // .limit(200) missed most edits, so closes made in Haven sometimes never reached ClickUp.
+  const { data: edited, error: editedErr } = await db.rpc("tasks_pending_push", { max_rows: 100 });
+  if (editedErr) throw new Error(`tasks_pending_push: ${editedErr.message}`);
+  for (const t of (edited ?? []) as PushRow[]) {
+    if (await pushEdit(t, statusNames)) result.updated++;
+    else result.failed++;
   }
   return result;
+}
+
+type PushRow = { id: string; external_id: string; title: string; status: string; priority: number; due_at: string | null };
+
+/** Sends one task's Haven state (name, status, priority, due) to ClickUp. True when ClickUp took it. */
+async function pushEdit(t: PushRow, statusNames: string[]): Promise<boolean> {
+  const db = adminClient();
+  try {
+    await cu(`/task/${t.external_id}`, {
+      method: "PUT",
+      body: {
+        name: t.title,
+        status: statusToClickUp(t.status as HavenStatus, statusNames),
+        priority: t.priority,
+        due_date: t.due_at ? new Date(t.due_at).getTime() : null,
+        archived: t.status === "dropped" ? true : undefined,
+      },
+    });
+    await db.from("tasks").update({ synced_at: new Date().toISOString(), sync_error: null }).eq("id", t.id);
+    return true;
+  } catch (e) {
+    await db.from("tasks").update({ sync_error: String(e).slice(0, 500), synced_at: new Date().toISOString() }).eq("id", t.id);
+    return false;
+  }
+}
+
+/**
+ * Right after Nitya closes, reopens or edits a ClickUp task in Haven: send it now instead of
+ * waiting for the 10-minute job. Never throws; the job retries anything that didn't go through.
+ */
+export async function pushTaskNow(taskId: string): Promise<void> {
+  if (!env.clickupToken()) return;
+  try {
+    const { data: t } = await adminClient().from("tasks").select("id, external_id, title, status, priority, due_at, clickup_list_id").eq("id", taskId).maybeSingle();
+    if (!t?.external_id) return;
+    const listId = (t.clickup_list_id as string | null) ?? env.clickupTasksListId();
+    const { statuses } = await cu<{ statuses: { status: string }[] }>(`/list/${listId}`);
+    await pushEdit(t as PushRow, statuses.map((s) => s.status));
+  } catch (e) {
+    console.error("pushTaskNow", taskId, e);
+  }
 }
 
 /** Assigns a task in ClickUp (delegation) and mirrors it locally. */
@@ -216,6 +259,40 @@ export async function assignTask(taskId: string, clickupUserId: string): Promise
     body: { assignees: { add: [Number(clickupUserId)], rem: t.assignee_clickup_id && t.assignee_clickup_id !== clickupUserId ? [Number(t.assignee_clickup_id)] : [] } },
   });
   await pullTask(t.external_id);
+}
+
+/**
+ * Someone commented on a task in Nitya's list: keep the newest comment that isn't his on the task,
+ * so a delegate's report-back shows in Haven, and tell him when it's on a task he handed off.
+ */
+export async function pullLatestComment(clickupTaskId: string): Promise<void> {
+  const db = adminClient();
+  const { data: task } = await db.from("tasks").select("id, title, owner, last_update_at").eq("external_id", clickupTaskId).maybeSingle();
+  if (!task) return;
+  const me = await myClickUpId();
+  const { comments } = await cu<{ comments: { comment_text: string; date: string; user: { id: number; username: string } }[] }>(`/task/${clickupTaskId}/comment`);
+  const latest = comments
+    .filter((c) => String(c.user.id) !== me && c.comment_text?.trim())
+    .sort((a, b) => Number(b.date) - Number(a.date))[0];
+  if (!latest) return;
+  const at = msToIso(latest.date)!;
+  if (task.last_update_at && new Date(task.last_update_at).getTime() >= new Date(at).getTime()) return;
+  await db.from("tasks").update({ last_update_text: latest.comment_text.trim().slice(0, 2000), last_update_by: latest.user.username, last_update_at: at }).eq("id", task.id);
+  if (task.owner === "delegate") {
+    const { notifyNitya } = await import("../notify");
+    await notifyNitya({ title: `${latest.user.username} on "${task.title}"`, body: latest.comment_text.trim().slice(0, 300), url: "/tasks?tab=team", tag: `task-${task.id}` }).catch(() => undefined);
+  }
+}
+
+/**
+ * Fills the task's "Note" text column in Nitya's list (he adds it himself), e.g.
+ * "Delegated to Sahil on 8 Dec: …". Does nothing until the column exists.
+ */
+export async function setTaskNote(clickupTaskId: string, note: string): Promise<boolean> {
+  const field = (await listFields(env.clickupTasksListId())).find((f) => /^notes?$/i.test(f.name.trim()) && /text/.test(f.type));
+  if (!field) return false;
+  await cu(`/task/${clickupTaskId}/field/${field.id}`, { method: "POST", body: { value: note.slice(0, 2000) } });
+  return true;
 }
 
 export async function commentOnTask(clickupTaskId: string, text: string): Promise<void> {
@@ -317,6 +394,49 @@ export async function webhookSecret(): Promise<string | null> {
   return decryptSecret(s.secret);
 }
 
+/**
+ * Tasks Martha filed earlier without a Category (or with a Haven link in the description, which the
+ * team can't open): fill the Category and clean the description. A small batch per run.
+ */
+export async function fillMarthaTaskFields(limit = 25): Promise<{ categorised: number; cleaned: number }> {
+  const db = adminClient();
+  const { data: rows } = await db
+    .from("tasks")
+    .select("id, title, details, external_id")
+    .neq("source", "clickup")
+    .not("external_id", "is", null)
+    .is("category", null)
+    .not("status", "in", "(done,dropped)")
+    .order("created_at", { ascending: false })
+    .limit(limit);
+  if (!rows?.length) return { categorised: 0, cleaned: 0 };
+  const field = (await listFields(env.clickupTasksListId())).find((f) => f.name.toLowerCase() === "category");
+  const { classifyCategories } = await import("./category");
+  const { stripHavenLinks } = await import("../life/handoff-text");
+  const cats = await classifyCategories(rows);
+  let categorised = 0;
+  let cleaned = 0;
+  for (const r of rows) {
+    const c = cats.get(r.id);
+    if (!c) continue;
+    try {
+      const opt = field?.type_config?.options?.find((o) => o.name?.toLowerCase() === c.toLowerCase());
+      if (field && opt) await cu(`/task/${r.external_id}/field/${field.id}`, { method: "POST", body: { value: opt.id } });
+      const t = await cu<{ description?: string | null; text_content?: string | null }>(`/task/${r.external_id}`);
+      const text = t.text_content ?? t.description ?? "";
+      if (/nityaumat\.com/i.test(text)) {
+        await cu(`/task/${r.external_id}`, { method: "PUT", body: { description: stripHavenLinks(text) } });
+        cleaned++;
+      }
+      await db.from("tasks").update({ category: c, synced_at: new Date().toISOString() }).eq("id", r.id);
+      categorised++;
+    } catch (e) {
+      console.error("fillMarthaTaskFields", r.id, e);
+    }
+  }
+  return { categorised, cleaned };
+}
+
 /** Everything the 5-minute job does for ClickUp. */
 export async function runClickUp(): Promise<Record<string, unknown>> {
   if (!env.clickupToken()) return { skipped: "not connected" };
@@ -324,6 +444,7 @@ export async function runClickUp(): Promise<Record<string, unknown>> {
   out.webhook = await ensureWebhooks().catch((e) => `error: ${e}`);
   out.pulled = await pullTasks();
   out.pushed = await pushTasks();
+  out.fields = await fillMarthaTaskFields().catch((e) => `error: ${e}`);
   const lastPeople = await getState<{ at: number }>("clickup.people");
   if (!lastPeople || Date.now() - lastPeople.at > 6 * 3600_000) {
     out.people = await syncPeople();
