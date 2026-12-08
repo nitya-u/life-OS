@@ -6,6 +6,7 @@ import { adminClient } from "@/lib/supabase/admin";
 import { draftWeekPlan } from "@/lib/life/planner";
 import { triageTasks, writeBrief } from "@/lib/life/triage";
 import { pushPlanToCalendar } from "@/lib/life/calendar-push";
+import { removeTaskBlocks, scheduleTasks, type ScheduleResult } from "@/lib/life/timeblock-run";
 import { isLane } from "@/lib/life/lanes";
 import { delegateTaskTo, dismissTask, type DismissKind } from "@/lib/life/delegate";
 import { after } from "next/server";
@@ -166,6 +167,27 @@ export async function addPlanToCalendar(planId: string) {
   await db();
   await pushPlanToCalendar(planId);
   done("/week");
+}
+
+// ---------- Time-blocking tasks ----------
+export async function scheduleTaskBlocks(items: { id: string; minutes: number }[], weekends: boolean): Promise<ScheduleResult> {
+  await db();
+  const clean = (Array.isArray(items) ? items : []).filter((i) => typeof i?.id === "string" && Number.isFinite(i.minutes)).slice(0, 60);
+  const out = await scheduleTasks(clean, { weekends: !!weekends });
+  done("/week", "/today");
+  return out;
+}
+
+export async function unscheduleTask(taskId: string) {
+  await db();
+  await removeTaskBlocks({ taskId });
+  done("/week", "/today");
+}
+
+export async function undoTaskBatch(batchId: string) {
+  await db();
+  await removeTaskBlocks({ batchId });
+  done("/week", "/today");
 }
 
 export async function removeBlock(blockId: string) {
