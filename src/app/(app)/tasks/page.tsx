@@ -332,16 +332,19 @@ function HandOff({ t, team, rahela }: { t: Row; team: { id: string; name: string
         {viaRahela ? (
           <>
             <input type="hidden" name="person_id" value={rahela!.id} />
-            <p className="text-[11px] text-muted">From Nitya&apos;s Tasks, so it goes to Rahela: assigned to her in ClickUp, your brief as a ClickUp comment and a Slack message from you. Her ClickUp replies show here.</p>
+            <p className="text-[11px] text-muted">From Nitya&apos;s Tasks, so it goes to Rahela: it moves to her own ClickUp list with you still on it, and she gets your brief with the full context in ClickUp and on Slack. Her ClickUp replies show here.</p>
           </>
         ) : (
-          <select name="person_id" defaultValue={first?.id} className="field h-8 py-0 text-xs" aria-label={`Hand "${t.title}" to`}>
-            {team.map((p) => (
-              <option key={p.id} value={p.id}>
-                {p.name}
-              </option>
-            ))}
-          </select>
+          <>
+            <select name="person_id" defaultValue={first?.id} className="field h-8 py-0 text-xs" aria-label={`Hand "${t.title}" to`}>
+              {team.map((p) => (
+                <option key={p.id} value={p.id}>
+                  {p.name}
+                </option>
+              ))}
+            </select>
+            <p className="text-[11px] text-muted">It moves to their own ClickUp list with you still on it, and they get your brief with the full context in ClickUp and on Slack.</p>
+          </>
         )}
         <textarea name="brief" rows={2} className="field w-full resize-y text-sm" placeholder={viaRahela ? "Brief for Rahela: who should do it, by when, what good looks like" : "Brief (optional): what you need and by when"} aria-label={`Brief for "${t.title}"`} />
         <Submit className="btn btn-sm" pending="Handing off…">

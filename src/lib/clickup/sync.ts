@@ -37,7 +37,7 @@ async function context(): Promise<Ctx> {
   };
 }
 
-async function myClickUpId(): Promise<string | null> {
+export async function myClickUpId(): Promise<string | null> {
   const cached = await getState<{ id: string }>("clickup.me");
   if (cached) return cached.id;
   const { user } = await cu<{ user: { id: number; email: string; username: string } }>("/user");
@@ -47,7 +47,9 @@ async function myClickUpId(): Promise<string | null> {
 }
 
 function rowFromTask(t: CuTask, ctx: Ctx) {
-  const assignee = t.assignees[0] ? String(t.assignees[0].id) : null;
+  // A handed-off task has the teammate and Nitya (co-assignee) on it: the teammate is who it waits on.
+  const ids = t.assignees.map((a) => String(a.id));
+  const assignee = ids.find((id) => id !== ctx.meCuId) ?? ids[0] ?? null;
   const delegated = !!assignee && assignee !== ctx.meCuId;
   const status: HavenStatus = t.archived ? "dropped" : statusFromClickUp(t.status);
   return {
@@ -105,6 +107,30 @@ export async function pullTasks(): Promise<number> {
   return n;
 }
 
+async function isKnown(externalId: string): Promise<boolean> {
+  const { data } = await adminClient().from("tasks").select("id").eq("external_id", externalId).maybeSingle();
+  return !!data;
+}
+
+/** Teammates' lists: only the tasks Haven already follows (handed off by Nitya), never their other work. */
+export async function pullTeamLists(): Promise<number> {
+  const { teamListIds } = await import("./team");
+  let n = 0;
+  for (const listId of await teamListIds()) {
+    const since = await getState<{ at: number }>(`clickup.pull.${listId}`);
+    const started = Date.now();
+    const tasks = await listTasks(listId, { updatedSince: since ? since.at - 60_000 : started - 7 * 86400_000 });
+    const { data: known } = tasks.length
+      ? await adminClient().from("tasks").select("external_id").in("external_id", tasks.map((t) => t.id))
+      : { data: [] };
+    const ids = new Set((known ?? []).map((k) => k.external_id));
+    const mine = tasks.filter((t) => ids.has(t.id));
+    if (mine.length) n += await upsertTasks(mine, await context());
+    await setState(`clickup.pull.${listId}`, { at: started });
+  }
+  return n;
+}
+
 /** One task, after a webhook. Deleted tasks become "dropped". */
 export async function pullTask(taskId: string, deleted = false): Promise<void> {
   const db = adminClient();
@@ -112,9 +138,14 @@ export async function pullTask(taskId: string, deleted = false): Promise<void> {
     await db.from("tasks").update({ status: "dropped", synced_at: new Date().toISOString() }).eq("external_id", taskId);
     return;
   }
-  const t = await getTask(taskId);
-  if (t.list.id !== env.clickupTasksListId()) return;
-  await upsertTasks([t], await context());
+  // Tasks outside "Nitya's Tasks" only matter when Haven already follows them (ones he handed to a teammate's list).
+  if (!(await isKnown(taskId))) {
+    const t = await getTask(taskId);
+    if (t.list.id !== env.clickupTasksListId()) return;
+    await upsertTasks([t], await context());
+    return;
+  }
+  await upsertTasks([await getTask(taskId)], await context());
 }
 
 /**
@@ -152,7 +183,8 @@ export async function pushTasks(limit = 40): Promise<{ created: number; updated:
       if (company && companyOpt) custom_fields.push({ id: company.id, value: companyOpt });
       const catOpt = category?.type_config?.options?.find((o) => o.name?.toLowerCase() === (t.category ?? "").toLowerCase());
       if (category && catOpt) custom_fields.push({ id: category.id, value: catOpt.id });
-      const origin = thread ? `\n\nFrom ${thread.source === "meeting" ? "meeting" : thread.source}: ${thread.subject ?? "(no subject)"}${t.source_quote ? `\n> ${t.source_quote}` : ""}\n${env.appBaseUrl()}/inbox?thread=${t.source_thread_id}` : "";
+      // No Haven link: the team can't open Haven, so the origin is written out instead.
+      const origin = thread ? `\n\nFrom ${thread.source === "meeting" ? "meeting" : thread.source}: ${thread.subject ?? "(no subject)"}${t.source_quote ? `\n> ${t.source_quote}` : ""}` : "";
       const created = await cu<CuTask>(`/list/${listId}/task`, {
         method: "POST",
         body: {
@@ -166,9 +198,16 @@ export async function pushTasks(limit = 40): Promise<{ created: number; updated:
           custom_fields,
         },
       });
+      let homeList = listId;
+      if (t.owner === "delegate" && t.assignee_id && assignee) {
+        // Handed off before it reached ClickUp: file it straight in the teammate's own list.
+        const { moveTaskToPerson } = await import("./team");
+        const { data: person } = await db.from("people").select("id, name, clickup_user_id, clickup_list_id").eq("id", t.assignee_id).single();
+        if (person) homeList = await moveTaskToPerson(created.id, person, ctx.meCuId).catch(() => listId);
+      }
       await db
         .from("tasks")
-        .update({ external_id: created.id, external_url: created.url, clickup_list_id: listId, synced_at: new Date().toISOString(), sync_error: null })
+        .update({ external_id: created.id, external_url: created.url, clickup_list_id: homeList, synced_at: new Date().toISOString(), sync_error: null })
         .eq("id", t.id);
       result.created++;
     } catch (e) {
@@ -371,6 +410,7 @@ export async function runClickUp(): Promise<Record<string, unknown>> {
   out.webhook = await ensureWebhooks().catch((e) => `error: ${e}`);
   out.pulled = await pullTasks();
   out.pushed = await pushTasks();
+  out.team = await pullTeamLists().catch((e) => `error: ${e}`);
   const lastPeople = await getState<{ at: number }>("clickup.people");
   if (!lastPeople || Date.now() - lastPeople.at > 6 * 3600_000) {
     out.people = await syncPeople();

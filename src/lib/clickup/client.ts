@@ -3,6 +3,7 @@ import { env } from "../env";
 import { fetchWithRetry } from "../connectors/store";
 
 const BASE = "https://api.clickup.com/api/v2";
+const BASE_V3 = "https://api.clickup.com/api/v3";
 
 export class ClickUpNotConfigured extends Error {
   constructor() {
@@ -11,12 +12,15 @@ export class ClickUpNotConfigured extends Error {
 }
 
 /** Calls the ClickUp API as Nitya (personal token). Retries on 429 (100 requests/minute on most plans). */
-export async function cu<T = unknown>(path: string, init: { method?: string; body?: unknown; query?: Record<string, string | number | boolean | undefined> } = {}): Promise<T> {
+export async function cu<T = unknown>(
+  path: string,
+  init: { method?: string; body?: unknown; query?: Record<string, string | number | boolean | undefined>; v3?: boolean } = {},
+): Promise<T> {
   const token = env.clickupToken();
   if (!token) throw new ClickUpNotConfigured();
   const qs = new URLSearchParams();
   for (const [k, v] of Object.entries(init.query ?? {})) if (v !== undefined) qs.set(k, String(v));
-  const url = `${BASE}${path}${qs.size ? `?${qs}` : ""}`;
+  const url = `${init.v3 ? BASE_V3 : BASE}${path}${qs.size ? `?${qs}` : ""}`;
   const res = await fetchWithRetry(url, {
     method: init.method ?? "GET",
     headers: { Authorization: token, "Content-Type": "application/json" },
