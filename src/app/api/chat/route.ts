@@ -84,12 +84,10 @@ export async function POST(req: Request) {
   const now = new Intl.DateTimeFormat("en-GB", { timeZone: env.timezone, dateStyle: "full", timeStyle: "short" }).format(new Date());
 
   const messages: Anthropic.Beta.BetaMessageParam[] = history.map((t) => ({ role: t.role, content: t.text }));
-  // Volatile context goes in the latest user turn so the system prompt stays cacheable.
+  // Volatile context (time, page, task) goes in the latest user turn; knowledge rarely changes, so it
+  // sits in the system prompt behind its own cache point and is reused across messages.
   const last = messages[messages.length - 1];
   last.content = `<context>Now: ${now} (IST). Nitya is on the ${page ?? "/"} page. Businesses: ${(businesses ?? []).map((b) => `${b.slug} (${b.name})`).join(", ")}</context>
-<knowledge>
-${knowledge}
-</knowledge>
 ${focus}
 
 ${last.content}`;
@@ -104,7 +102,13 @@ ${last.content}`;
       max_tokens: 4096,
       ...FALLBACK,
       output_config: { effort: mode === "discovery" ? "medium" : "low" },
-      system,
+      // Cache points: tools + persona (same for every chat), knowledge (same until Nitya's data
+      // changes), and the whole conversation so far (reused by each tool step inside this reply).
+      system: [
+        { type: "text", text: system, cache_control: { type: "ephemeral" } },
+        { type: "text", text: `<knowledge>\n${knowledge}\n</knowledge>`, cache_control: { type: "ephemeral" } },
+      ],
+      cache_control: { type: "ephemeral" },
       tools,
       messages,
     });
