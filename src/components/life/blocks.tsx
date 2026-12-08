@@ -103,11 +103,16 @@ export function BalanceBars({ planned, actual, target }: { planned: Record<Lane,
 }
 const fmtH = (h: number) => `${Math.round(h * 10) / 10}h`;
 
-export function QuestList({ quests, compact = false }: { quests: Quest[]; compact?: boolean }) {
+export function QuestList({ quests, compact = false, habit = true }: { quests: Quest[]; compact?: boolean; habit?: boolean }) {
   if (!quests.length) return <Empty>No quests yet. Martha will help you set 3 to 5 goals for the next 90 days.</Empty>;
   return (
     <ul className="space-y-3">
-      {quests.map((q) => (
+      {quests.map((q) => {
+        const steps = Array.isArray(q.plan) ? q.plan : [];
+        const doneSteps = steps.filter((x) => x.done).length;
+        // Until Martha scores a quest, show progress through its plan steps.
+        const pct = q.progress || (steps.length ? Math.round((doneSteps / steps.length) * 100) : 0);
+        return (
         <li key={q.id} className={`lane-${q.lane}`}>
           <Link href={`/goals#q-${q.id}`} className="block">
             <div className="flex items-center justify-between gap-2 text-sm">
@@ -115,13 +120,25 @@ export function QuestList({ quests, compact = false }: { quests: Quest[]; compac
                 <span className="dot lane-dot" />
                 <span className="truncate">{q.title}</span>
               </span>
-              <span className="shrink-0 text-xs tabular-nums text-muted">{q.progress}%</span>
+              <span className="shrink-0 text-xs tabular-nums text-muted">
+                {!compact && steps.length ? `${doneSteps}/${steps.length} steps · ` : ""}
+                {pct}%
+              </span>
             </div>
-            <Bar value={q.progress} color="var(--lane)" className="mt-1.5" />
-            {!compact && q.system && <p className="mt-1 text-[11px] text-muted">Habit: {q.system}</p>}
+            {!compact && steps.length > 1 ? (
+              <div className="mt-1.5 flex gap-[2px]">
+                {steps.map((x, i) => (
+                  <span key={i} title={x.step} className="h-1.5 flex-1 rounded-full" style={{ background: x.done ? "var(--lane)" : "var(--line)" }} />
+                ))}
+              </div>
+            ) : (
+              <Bar value={pct} color="var(--lane)" className="mt-1.5" />
+            )}
+            {!compact && habit && q.system && <p className="mt-1 text-[11px] text-muted">Habit: {q.system}</p>}
           </Link>
         </li>
-      ))}
+        );
+      })}
     </ul>
   );
 }

@@ -437,3 +437,20 @@ export async function removePartner(id: string) {
   await adminClient().from("household_members").update({ active: false }).eq("id", id);
   done("/settings");
 }
+
+// ---------- Task horizon (Today / This week / Long run, and what it's stuck on) ----------
+export async function setTaskHorizon(taskId: string, horizon: string, form?: FormData) {
+  const h = horizon === "auto" ? null : (["today", "week", "long"] as const).find((x) => x === horizon) ?? null;
+  const blocked = form ? str(form, "blocked_on") : undefined;
+  const patch: Record<string, unknown> = { horizon: h, horizon_set_at: new Date().toISOString() };
+  if (blocked !== undefined) patch.blocked_on = blocked;
+  if (h !== "long" && blocked === undefined) patch.blocked_on = null;
+  await (await db()).from("tasks").update(patch).eq("id", taskId);
+  done("/", "/tasks", "/today");
+}
+
+export async function refreshBriefNow() {
+  await db();
+  await writeBrief({ syncWhoop: false });
+  done("/");
+}

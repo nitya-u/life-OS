@@ -19,7 +19,7 @@ export default function AppLayout({ children }: LayoutProps<"/">) {
             <Icon.settings size={18} />
           </Link>
         </header>
-        <main className="mx-auto w-full max-w-6xl px-4 pb-28 pt-5 md:px-8 lg:pb-12 lg:pt-8">{children}</main>
+        <main className="mx-auto w-full max-w-6xl has-[.wide-page]:lg:max-w-[min(100%,2200px)] px-4 pb-28 pt-5 md:px-8 lg:pb-12 lg:pt-8">{children}</main>
       </div>
       <MobileTabs />
       <Suspense fallback={null}>
