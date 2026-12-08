@@ -109,7 +109,7 @@ export function CommandCentre(p: CommandCentreProps) {
   const pulseMax = Math.max(1, ...p.pulse.map((b) => b.overdue + b.today + b.week + b.long + b.team + b.replies));
 
   return (
-    <div className="wide-page space-y-4">
+    <div className="wide-page space-y-3">
       {/* Header + live strip */}
       <header className="flex flex-wrap items-end justify-between gap-3">
         <div>
@@ -135,7 +135,7 @@ export function CommandCentre(p: CommandCentreProps) {
         </div>
       )}
 
-      <div className="grid grid-cols-2 gap-2 xl:grid-cols-3 2xl:grid-cols-6">
+      <div className="grid grid-cols-2 gap-3 xl:grid-cols-3 2xl:grid-cols-6">
         <Stat
           icon={<Icon.clock size={15} />}
           tone="var(--team)"
@@ -156,10 +156,9 @@ export function CommandCentre(p: CommandCentreProps) {
         </Section>
       )}
 
-      <div className="grid items-start gap-4 lg:grid-cols-2 2xl:grid-cols-12">
-        {/* Column 1: Martha + body */}
-        <div className="space-y-4 2xl:col-span-3">
-          <section className="card">
+      {/* Bento: one grid, fixed row heights on big screens so every edge lines up; cards scroll inside. */}
+      <div className="grid gap-3 lg:grid-cols-2 2xl:grid-cols-12 2xl:grid-rows-[600px_290px_330px_330px]">
+        <section className="card bento 2xl:col-span-3">
             <CardHead
               icon={<Icon.spark size={14} />}
               title="From Martha"
@@ -196,8 +195,15 @@ export function CommandCentre(p: CommandCentreProps) {
               <p className="text-sm text-muted">Your brief lands here at 7:45 AM. Tap the refresh icon to write it now.</p>
             )}
           </section>
-
-          <section className="card">
+        <section className="card bento 2xl:col-span-4">
+            <CardHead icon={<Icon.calendar size={14} />} title="Today" right={more("/week", "Week")} />
+            <DayTimeline items={p.timeline} now={now} hourPx={40} />
+          </section>
+        <section className="card bento lg:col-span-2 2xl:col-span-5">
+            <CardHead icon={<Icon.check size={14} />} title="Your work, ranked" right={more("/tasks", "Tasks")} />
+            <FocusBoard groups={p.focus} now={now} />
+          </section>
+        <section className="card bento 2xl:col-span-3 2xl:row-span-2">
             <CardHead icon={<Icon.health size={14} />} title="Body" right={more("/health", "Health")} />
             <div className="flex items-center gap-4">
               <Dial value={th?.recovery_pct ?? null} color={band.color} size={92} stroke={8} unit="%" label="Recovery" caption={th ? "recovery" : vit.lastScored ? `yday ${vit.lastScored.recovery_pct}%` : "recovery"} />
@@ -258,15 +264,7 @@ export function CommandCentre(p: CommandCentreProps) {
               {!p.food.meals && <p className="text-[11px] text-faint">No meals logged today. Tell Martha what you ate.</p>}
             </div>
           </section>
-        </div>
-
-        {/* Column 2: the day */}
-        <div className="space-y-4 2xl:col-span-4">
-          <section className="card">
-            <CardHead icon={<Icon.calendar size={14} />} title="Today" right={more("/week", "Week")} />
-            <DayTimeline items={p.timeline} now={now} />
-          </section>
-          <section className="card">
+        <section className="card bento 2xl:col-span-4">
             <CardHead icon={<Icon.inbox size={14} />} title={`Replies owed · ${p.replies.length}`} right={more("/tasks", "Inbox")} />
             {p.replies.length ? (
               <ul>
@@ -290,18 +288,7 @@ export function CommandCentre(p: CommandCentreProps) {
               <p className="text-sm text-muted">Nobody is waiting on a reply. Nice.</p>
             )}
           </section>
-        </div>
-
-        {/* Column 3: work, ranked */}
-        <div className="space-y-4 lg:col-span-2 2xl:col-span-5">
-          <section className="card">
-            <CardHead icon={<Icon.check size={14} />} title="Your work, ranked" right={more("/tasks", "Tasks")} />
-            <FocusBoard groups={p.focus} now={now} limits={{ today: 7, week: 7, long: 5 }} />
-          </section>
-        </div>
-
-        {/* Row 2 */}
-        <section className="card 2xl:col-span-4">
+        <section className="card bento 2xl:col-span-5">
           <CardHead icon={<Icon.users size={14} />} title={`With the team · ${p.team.length}`} right={more("/tasks", "All")} />
           {people.length ? (
             <ul className="space-y-3">
@@ -349,8 +336,7 @@ export function CommandCentre(p: CommandCentreProps) {
             </div>
           )}
         </section>
-
-        <section className="card 2xl:col-span-4">
+        <section className="card bento 2xl:col-span-4">
           <CardHead icon={<Icon.building size={14} />} title="Businesses" right={more("/priorities", "Priorities")} />
           <ul className="space-y-3.5">
             {p.pulse.map((b) => {
@@ -388,8 +374,7 @@ export function CommandCentre(p: CommandCentreProps) {
             })}
           </ul>
         </section>
-
-        <section className="card 2xl:col-span-4">
+        <section className="card bento 2xl:col-span-5">
           <CardHead icon={<Icon.money size={14} />} title="Money this month" right={more("/money", "Money")} />
           <div className="grid grid-cols-3 gap-2">
             {(
@@ -444,9 +429,7 @@ export function CommandCentre(p: CommandCentreProps) {
           )}
           {!p.cash.dueCount && !p.cash.received && !p.cash.out && <p className="mt-3 text-sm text-muted">Add your fixed costs and income on the Money page, or just tell Martha.</p>}
         </section>
-
-        {/* Row 3: growth */}
-        <section className="card 2xl:col-span-4">
+        <section className="card bento 2xl:col-span-3">
           <CardHead icon={<Icon.trend size={14} />} title="Momentum" right={<span className="text-[11px] text-muted">last 14 days</span>} />
           <div className="mb-2 flex items-baseline gap-2">
             <span className="big text-2xl">{doneWeek}</span>
@@ -458,6 +441,7 @@ export function CommandCentre(p: CommandCentreProps) {
             )}
           </div>
           <Columns
+            height={150}
             colors={["var(--ink)", "var(--team)"]}
             data={p.done.map((d) => ({ label: new Intl.DateTimeFormat("en-GB", { weekday: "narrow", timeZone: "UTC" }).format(new Date(`${d.day}T12:00:00Z`)), a: d.mine, b: d.team, highlight: d.day === p.today, title: `${d.day}: you ${d.mine}, team ${d.team}` }))}
           />
@@ -470,8 +454,7 @@ export function CommandCentre(p: CommandCentreProps) {
             </span>
           </p>
         </section>
-
-        <section className="card 2xl:col-span-4">
+        <section className="card bento 2xl:col-span-4">
           <CardHead icon={<Icon.week size={14} />} title="This week's balance" right={more("/week", "Plan")} />
           <BalanceBars planned={p.balance.planned} actual={p.balance.actual} target={p.balance.target} />
           {!p.balance.hasPlan && (
@@ -483,8 +466,7 @@ export function CommandCentre(p: CommandCentreProps) {
             </p>
           )}
         </section>
-
-        <section className="card 2xl:col-span-4">
+        <section className="card bento 2xl:col-span-5">
           <CardHead icon={<Icon.goals size={14} />} title="Quests" right={more("/goals", "Goals")} />
           <QuestList quests={p.quests} />
           {p.requests.length > 0 && (

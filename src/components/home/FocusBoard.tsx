@@ -3,6 +3,7 @@ import { completeTask } from "@/app/(app)/actions";
 import { setTaskHorizon } from "@/app/(app)/life-actions";
 import { Icon } from "@/components/ui/icons";
 import { OpenMartha } from "@/components/martha/OpenMartha";
+import { HorizonTabs } from "./HorizonTabs";
 import { HORIZON_LABEL, horizonOf, type Horizon } from "@/lib/life/horizon";
 import type { TaskItem } from "@/lib/life/data";
 import { fmtDay } from "@/lib/time";
@@ -82,48 +83,44 @@ function TaskRow({ t, now }: { t: Row; now: number }) {
 
 /**
  * Nitya's open work in three lanes of time: Today (must go out), This week, Long run (stuck or
- * multi-day). Haven guesses; one click re-ranks, and Martha learns from the same field.
+ * multi-day), as tabs. Haven guesses; one click re-ranks, and Martha learns from the same field.
  */
-export function FocusBoard({ groups, now, limits = { today: 8, week: 8, long: 6 } }: { groups: Record<Horizon, Row[]>; now: number; limits?: Record<Horizon, number> }) {
-  return (
-    <div className="space-y-4">
-      {(["today", "week", "long"] as const).map((h) => {
-        const rows = groups[h];
-        return (
-          <div key={h}>
-            <div className="mb-1 flex items-center justify-between gap-2">
-              <p className="inline-flex items-center gap-2 text-xs font-medium">
-                <span className="inline-block h-2 w-2 rounded-sm" style={{ background: TONE[h] }} />
-                {HORIZON_LABEL[h]}
-                <span className="tabular-nums text-muted">{rows.length}</span>
-              </p>
-              <p className="hidden truncate text-[11px] text-faint 2xl:block">{HINT[h]}</p>
-            </div>
-            {rows.length ? (
-              <ul>
-                {rows.slice(0, limits[h]).map((t) => (
-                  <TaskRow key={t.id} t={t} now={now} />
-                ))}
-                {rows.length > limits[h] && (
-                  <li className="pt-1.5 text-[11px] text-muted">
-                    <Link href="/tasks" className="hover:text-ink">
-                      +{rows.length - limits[h]} more on Tasks →
-                    </Link>
-                  </li>
-                )}
-              </ul>
-            ) : (
-              <p className="py-1 text-[12px] text-faint">{h === "today" ? "Nothing has to go out today." : h === "long" ? "Nothing long-running or stuck." : "Clear."}</p>
-            )}
-            {h === "today" && rows.length > 0 && (
-              <OpenMartha className="mt-1 text-[11px] text-muted hover:text-ink" send prompt="Look at my Today list in Haven. Put it in the order I should do it, given my calendar for the rest of the day, and draft anything that needs to go out.">
-                <Icon.spark size={11} className="mr-1 inline" />
-                Order these around my calendar
-              </OpenMartha>
-            )}
-          </div>
-        );
-      })}
-    </div>
-  );
+export function FocusBoard({ groups, now, limit = 12 }: { groups: Record<Horizon, Row[]>; now: number; limit?: number }) {
+  const tabs = (["today", "week", "long"] as const).map((h) => {
+    const rows = groups[h];
+    return {
+      key: h,
+      label: HORIZON_LABEL[h],
+      count: rows.length,
+      color: TONE[h],
+      hint: HINT[h],
+      panel: (
+        <>
+          {rows.length ? (
+            <ul>
+              {rows.slice(0, limit).map((t) => (
+                <TaskRow key={t.id} t={t} now={now} />
+              ))}
+              {rows.length > limit && (
+                <li className="pt-1.5 text-[11px] text-muted">
+                  <Link href="/tasks" className="hover:text-ink">
+                    +{rows.length - limit} more on Tasks →
+                  </Link>
+                </li>
+              )}
+            </ul>
+          ) : (
+            <p className="py-1 text-[12px] text-faint">{h === "today" ? "Nothing has to go out today." : h === "long" ? "Nothing long-running or stuck." : "Clear."}</p>
+          )}
+          {h === "today" && rows.length > 0 && (
+            <OpenMartha className="mt-2 text-[11px] text-muted hover:text-ink" send prompt="Look at my Today list in Haven. Put it in the order I should do it, given my calendar for the rest of the day, and draft anything that needs to go out.">
+              <Icon.spark size={11} className="mr-1 inline" />
+              Order these around my calendar
+            </OpenMartha>
+          )}
+        </>
+      ),
+    };
+  });
+  return <HorizonTabs tabs={tabs} initial={groups.today.length ? "today" : "week"} />;
 }

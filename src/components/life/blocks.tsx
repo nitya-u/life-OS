@@ -103,7 +103,7 @@ export function BalanceBars({ planned, actual, target }: { planned: Record<Lane,
 }
 const fmtH = (h: number) => `${Math.round(h * 10) / 10}h`;
 
-export function QuestList({ quests, compact = false }: { quests: Quest[]; compact?: boolean }) {
+export function QuestList({ quests, compact = false, habit = true }: { quests: Quest[]; compact?: boolean; habit?: boolean }) {
   if (!quests.length) return <Empty>No quests yet. Martha will help you set 3 to 5 goals for the next 90 days.</Empty>;
   return (
     <ul className="space-y-3">
@@ -134,7 +134,7 @@ export function QuestList({ quests, compact = false }: { quests: Quest[]; compac
             ) : (
               <Bar value={pct} color="var(--lane)" className="mt-1.5" />
             )}
-            {!compact && q.system && <p className="mt-1 text-[11px] text-muted">Habit: {q.system}</p>}
+            {!compact && habit && q.system && <p className="mt-1 text-[11px] text-muted">Habit: {q.system}</p>}
           </Link>
         </li>
         );
