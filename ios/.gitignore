@@ -3,3 +3,7 @@ build/
 DerivedData/
 *.xcuserstate
 xcuserdata/
+Haven/Info.plist
+Haven/Haven.entitlements
+HavenWidgets/Info.plist
+HavenWidgets/HavenWidgets.entitlements
