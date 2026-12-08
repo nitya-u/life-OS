@@ -140,6 +140,13 @@ export const LIFE_TOOLS: Anthropic.Beta.BetaToolUnion[] = [
     }),
   },
   {
+    name: "set_task_horizon",
+    description:
+      "Rank a task by how far out it lives. today = must go out today (e.g. a client proposal); week = normal; long = runs over days or is stuck on something outside Nitya's control (e.g. tax waiting on funds); auto = let Haven decide again. waiting_on says what it's stuck on ('funds', 'Sahil's numbers'), or an empty string.",
+    strict: true,
+    input_schema: obj({ task: { ...str, description: "Task id or words from its title" }, horizon: { type: "string", enum: ["today", "week", "long", "auto"] }, waiting_on: { ...str, description: "What it's blocked on, or empty string" } }),
+  },
+  {
     name: "reopen_task",
     description: "Reopen a task that was closed by mistake (e.g. Martha closed it from a later email but it isn't actually done).",
     strict: true,
@@ -224,6 +231,18 @@ async function findTask(ref: string) {
 export async function runLifeTool(name: string, input: Input): Promise<string> {
   const db = adminClient();
   switch (name) {
+    case "set_task_horizon": {
+      const t = await findTask(String(input.task));
+      if (!t) return "No open task matches that.";
+      const h = String(input.horizon);
+      const waiting = s(input.waiting_on);
+      const { error } = await db
+        .from("tasks")
+        .update({ horizon: h === "auto" ? null : h, blocked_on: waiting ?? (h === "long" ? undefined : null), horizon_set_at: new Date().toISOString() })
+        .eq("id", t.id);
+      if (error) throw error;
+      return `"${t.title}" is now ${h === "auto" ? "ranked automatically" : h === "long" ? "a long-run item" : h === "today" ? "a today item" : "this week's work"}${waiting ? `, waiting on ${waiting}` : ""}.`;
+    }
     case "remember": {
       let personId: string | null = null;
       if (s(input.person_name)) {

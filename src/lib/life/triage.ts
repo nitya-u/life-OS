@@ -6,6 +6,7 @@ import { claude, FALLBACK } from "@/lib/brain/claude";
 import { env } from "@/lib/env";
 import { TZ } from "@/lib/time";
 import { LANES } from "./lanes";
+import { horizonOf } from "./horizon";
 import { knowledgeText } from "./knowledge";
 import { ymdIST, dayLabel } from "./format";
 
@@ -115,6 +116,9 @@ export type BriefBasis = { day: string; recovery_pct: number | null; sleep_hours
 export async function writeBrief(opts: { syncWhoop?: boolean } = {}) {
   const db = adminClient();
   const day = ymdIST();
+  const nowIso = new Date().toISOString();
+  const nowHHMM = new Intl.DateTimeFormat("en-GB", { timeZone: TZ, hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).format(new Date());
+  const midday = nowHHMM >= "11:00";
   if (opts.syncWhoop !== false) {
     const { syncWhoop } = await import("@/lib/whoop/whoop");
     await syncWhoop(2, { skipBriefCheck: true }).catch((e) => console.error("brief: whoop sync", e));
@@ -123,18 +127,26 @@ export async function writeBrief(opts: { syncWhoop?: boolean } = {}) {
   const end = new Date(`${day}T23:59:59+05:30`).toISOString();
   const [events, tasks, waiting, health, plan, knowledge] = await Promise.all([
     db.from("calendar_events").select("title, starts_at, ends_at, kind").lt("starts_at", end).gt("ends_at", start).neq("status", "cancelled").order("starts_at"),
-    db.from("tasks").select("title, priority, due_at, lane, blocking_others").in("status", ["todo", "doing"]).eq("owner", "me").order("priority").limit(25),
-    db.from("threads").select("subject, last_message_at").eq("status", "needs_reply").order("last_message_at").limit(15),
+    db.from("tasks").select("title, priority, due_at, lane, blocking_others, created_at, horizon, blocked_on").in("status", ["todo", "doing"]).eq("owner", "me").order("priority").limit(40),
+    db.from("threads").select("subject, last_message_at").eq("status", "needs_reply").neq("source", "meeting").gte("last_message_at", new Date(Date.now() - 14 * 86_400_000).toISOString()).order("last_message_at").limit(15),
     db.from("health_daily").select("day, recovery_pct, sleep_hours, sleep_performance_pct, hrv_ms, day_strain").lte("day", day).order("day", { ascending: false }).limit(4),
     db.from("plan_blocks").select("title, lane, starts_at, ends_at, week_plans!inner(status)").gte("starts_at", start).lt("starts_at", end).neq("week_plans.status", "superseded").order("starts_at"),
     knowledgeText(),
   ]);
   const t = (iso: string) => new Intl.DateTimeFormat("en-GB", { timeZone: TZ, hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).format(new Date(iso));
+  // Later in the day the brief is rewritten for what's LEFT: past meetings are marked done, not "up next".
+  const tag = (s: string, e: string) => (e <= nowIso ? " (done)" : s <= nowIso ? " (now)" : "");
+  type T = { title: string; priority: number; due_at: string | null; lane: string; blocking_others: boolean; created_at: string; horizon?: string | null; blocked_on?: string | null };
+  const taskRows = ((tasks.data ?? []) as T[]).map((x) => ({ ...x, h: horizonOf(x) }));
+  const fmtTask = (x: (typeof taskRows)[number]) => `${x.title} (P${x.priority}${x.due_at ? `, due ${x.due_at.slice(0, 10)}` : ""}${x.blocking_others ? ", someone waiting" : ""}${x.blocked_on ? `, blocked on ${x.blocked_on}` : ""})`;
   const prompt = `<today>${dayLabel(day)}</today>
+<now>${nowHHMM} IST${midday ? " (this is a midday refresh: write for the rest of today only)" : ""}</now>
 <knowledge>\n${knowledge}\n</knowledge>
-<calendar>${(events.data ?? []).map((e) => `${t(e.starts_at)}-${t(e.ends_at)} ${e.title} [${e.kind}]`).join("; ") || "nothing"}</calendar>
-<plan>${(plan.data ?? []).map((b) => `${t(b.starts_at)} ${b.title} [${b.lane}]`).join("; ") || "no plan yet"}</plan>
-<tasks>${(tasks.data ?? []).map((x) => `${x.title} (P${x.priority}${x.due_at ? `, due ${x.due_at.slice(0, 10)}` : ""}${x.blocking_others ? ", someone waiting" : ""})`).join("; ")}</tasks>
+<calendar>${(events.data ?? []).map((e) => `${t(e.starts_at)}-${t(e.ends_at)} ${e.title} [${e.kind}]${tag(e.starts_at, e.ends_at)}`).join("; ") || "nothing"}</calendar>
+<plan>${(plan.data ?? []).map((b) => `${t(b.starts_at)} ${b.title} [${b.lane}]${tag(b.starts_at, b.ends_at)}`).join("; ") || "no plan yet"}</plan>
+<tasks_today>${taskRows.filter((x) => x.h.horizon === "today").map(fmtTask).join("; ") || "none"}</tasks_today>
+<tasks_this_week>${taskRows.filter((x) => x.h.horizon === "week").slice(0, 20).map(fmtTask).join("; ") || "none"}</tasks_this_week>
+<long_running_or_blocked>${taskRows.filter((x) => x.h.horizon === "long").map(fmtTask).join("; ") || "none"} (don't push these as today's work; mention one only if it's newly unblocked)</long_running_or_blocked>
 <replies_owed>${(waiting.data ?? []).map((w) => w.subject).join("; ") || "none"}</replies_owed>
 <health>\n${healthPrompt(day, (health.data ?? []) as HealthRow[])}\n</health>`;
   const response = await claude("morning-brief").beta.messages.parse({
@@ -142,14 +154,36 @@ export async function writeBrief(opts: { syncWhoop?: boolean } = {}) {
     max_tokens: 2000,
     ...FALLBACK,
     output_config: { effort: "low", format: betaZodOutputFormat(BriefSchema) },
-    system: "You are Martha writing Nitya's 8 AM brief. Warm, brief, specific, no filler. Speak in first person as Martha. Only quote recovery, sleep or HRV numbers from the TODAY line of <health>; if it says not scored, don't give numbers.",
+    system: midday
+      ? "You are Martha updating Nitya's brief for the rest of today (he's a man; he/him). It is the time in <now>. Warm, brief, specific, no filler, first person as Martha. Start from where the day stands now: what's next, what's left that matters, what can wait. Never call a meeting marked (done) upcoming, and don't say 'good morning' after noon. Only quote recovery, sleep or HRV numbers from the TODAY line of <health>; if it says not scored, don't give numbers."
+      : "You are Martha writing Nitya's 8 AM brief (he's a man; he/him). Warm, brief, specific, no filler. Speak in first person as Martha. Only quote recovery, sleep or HRV numbers from the TODAY line of <health>; if it says not scored, don't give numbers.",
     messages: [{ role: "user", content: prompt }],
   });
   if (!response.parsed_output) return null;
   const t0 = ((health.data ?? []) as HealthRow[]).find((r) => r.day === day);
   const basis: BriefBasis = { day, recovery_pct: t0?.recovery_pct ?? null, sleep_hours: t0?.sleep_hours ?? null };
-  await db.from("briefs").upsert({ day, body: { ...response.parsed_output, health: basis } });
+  await db.from("briefs").upsert({ day, body: { ...response.parsed_output, health: basis, as_of: new Date().toISOString() }, created_at: new Date().toISOString() });
   return response.parsed_output;
+}
+
+/** How old a brief may get before Home asks for a fresh one, during waking hours (IST). */
+export const BRIEF_STALE_MIN = 150;
+
+/**
+ * Home calls this after it has rendered: if today's brief is older than BRIEF_STALE_MIN and it's
+ * between 9 AM and 9 PM IST, claim it (one writer at a time) and rewrite it for the rest of the day.
+ * The next Home load shows the new one.
+ */
+export async function refreshBriefIfStale() {
+  const hhmm = new Intl.DateTimeFormat("en-GB", { timeZone: TZ, hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).format(new Date());
+  if (hhmm < "09:00" || hhmm > "21:00") return false;
+  const db = adminClient();
+  const cutoff = new Date(Date.now() - BRIEF_STALE_MIN * 60_000).toISOString();
+  // Claim: bump created_at only if it's still stale, so two open tabs don't both pay for a rewrite.
+  const { data } = await db.from("briefs").update({ created_at: new Date().toISOString() }).eq("day", ymdIST()).lt("created_at", cutoff).select("day");
+  if (!data?.length) return false;
+  await writeBrief({ syncWhoop: false }).catch((e) => console.error("brief refresh", e));
+  return true;
 }
 
 /**
