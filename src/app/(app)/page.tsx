@@ -28,7 +28,7 @@ async function HomeContent() {
     compass(d),
     partnerRequestsOpen(d),
     latestPlan(d, weekStartIST()),
-    d.from("outbound_messages").select("id, channel, to_label, body, created_at").eq("status", "draft").order("created_at", { ascending: false }).limit(10),
+    d.from("outbound_messages").select("id, channel, to_label, to_emails, cc_emails, body, created_at").eq("status", "draft").order("created_at", { ascending: false }).limit(10),
   ]);
   const [{ data: water }, profile] = await Promise.all([
     d.from("water_log").select("ml").gte("drank_at", new Date(`${today}T00:00:00+05:30`).toISOString()),

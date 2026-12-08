@@ -4,6 +4,8 @@ import { adminClient } from "../supabase/admin";
 import { env } from "../env";
 import { searchEverything } from "../search-index";
 import { assignTask } from "../clickup/sync";
+import { myAddresses, threadRecipients } from "../outbound/send";
+import { editRecipients, recipientsLabel, type Recipients } from "../outbound/recipients";
 import { listVault, revealVaultItem, saveVaultItem, VAULT_KINDS, type Via, type VaultKind } from "../vault/vault";
 
 /**
@@ -15,6 +17,7 @@ import { listVault, revealVaultItem, saveVaultItem, VAULT_KINDS, type Via, type 
 const str = { type: "string" } as const;
 const nstr = { type: ["string", "null"] } as const;
 const nint = { type: ["integer", "null"] } as const;
+const nlist = { anyOf: [{ type: "array", items: { type: "string" } }, { type: "null" }] } as const;
 function obj(properties: Record<string, unknown>) {
   return { type: "object" as const, properties, required: Object.keys(properties), additionalProperties: false };
 }
@@ -58,13 +61,18 @@ export const CONNECTOR_TOOLS: Anthropic.Beta.BetaToolUnion[] = [
   },
   {
     name: "draft_message",
-    description: "Draft a message for Nitya to approve with one tap before it goes out: a Slack DM/channel message as Nitya, an email reply from the account the thread arrived on, a ClickUp comment, or a WhatsApp message (opens WhatsApp with the text filled in). Never claims it was sent.",
+    description:
+      "Draft a message for Nitya to approve with one tap before it goes out: a Slack DM/channel message as Nitya, an email reply from the account the thread arrived on, a ClickUp comment, or a WhatsApp message (opens WhatsApp with the text filled in). Never claims it was sent. An email reply in a chain goes to EVERYONE on it (reply-all: sender + To + Cc, minus Nitya's own addresses); the result lists them, and you read them back. To change who gets it, call again with draft_id plus remove / add_to / add_cc.",
     strict: true,
     input_schema: obj({
       channel: { type: "string", enum: ["slack", "email", "clickup_comment", "whatsapp_link"] },
-      to: { ...str, description: "Person or channel name, email address, ClickUp task id, or phone number with country code" },
+      to: { ...str, description: "Person or channel name, email address, ClickUp task id, or phone number with country code. For an email reply in a thread, the main person (everyone else on the chain is kept too)." },
       body: str,
       thread_id: { ...nstr, description: "Haven thread id when replying to an email or Slack thread" },
+      draft_id: { ...nstr, description: "Change an existing draft (its text and/or recipients) instead of making a new one; null for a new draft" },
+      remove: { ...nlist, description: "Email only: addresses or names to take off the reply, or null" },
+      add_to: { ...nlist, description: "Email only: addresses to add on To, or null" },
+      add_cc: { ...nlist, description: "Email only: addresses to add on Cc, or null" },
     }),
   },
   {
@@ -203,26 +211,67 @@ export async function runConnectorTool(name: string, input: Input, ctx: { via: V
     }
     case "draft_message": {
       const channel = String(input.channel);
+      const edits = { remove: input.remove as string[] | null, addTo: input.add_to as string[] | null, addCc: input.add_cc as string[] | null };
+      if (input.draft_id) {
+        const { data: d } = await db.from("outbound_messages").select("id, channel, to_label, to_emails, cc_emails, status").eq("id", String(input.draft_id)).maybeSingle();
+        if (!d || d.status === "sent") return "That draft isn't open any more. Make a new one.";
+        const patch: Record<string, unknown> = { body: String(input.body), status: "draft" };
+        let label = d.to_label as string;
+        if (d.channel === "email" && (d.to_emails || edits.addTo?.length)) {
+          const r = editRecipients({ to: (d.to_emails as string[]) ?? [], cc: (d.cc_emails as string[]) ?? [] }, edits, await myAddresses());
+          if (!r.to.length) return "That would leave nobody to send to. Who should it go to?";
+          Object.assign(patch, { to_emails: r.to, cc_emails: r.cc, target: r.to[0] });
+          label = recipientsLabel(r);
+          patch.to_label = label;
+        }
+        await db.from("outbound_messages").update(patch).eq("id", d.id);
+        return `Draft updated, not sent (draft_id ${d.id}). It goes to: ${label}. Approve in Haven: ${env.appBaseUrl()}/?approve=${d.id}, or say "send it" after you read it back.`;
+      }
       let target = String(input.to);
       let accountId: string | null = null;
       let threadRef: string | null = null;
+      let recipients: Recipients | null = null;
       if (input.thread_id) {
-        const { data: t } = await db.from("threads").select("account_id, external_id").eq("id", String(input.thread_id)).maybeSingle();
+        const { data: t } = await db.from("threads").select("id, account_id, external_id").eq("id", String(input.thread_id)).maybeSingle();
         accountId = t?.account_id ?? null;
         threadRef = t?.external_id ?? null;
+        if (t && channel === "email") {
+          const mine = await myAddresses();
+          const base = await threadRecipients(t.id, mine);
+          if (base) {
+            // Whoever Martha named leads the To line; everyone else on the chain stays on.
+            const named = target.includes("@") ? [target.toLowerCase()] : [];
+            recipients = editRecipients(base, { ...edits, addTo: [...named, ...(edits.addTo ?? [])] }, mine);
+            if (named.length && recipients.to.includes(named[0])) recipients.to = [named[0], ...recipients.to.filter((e) => e !== named[0])];
+          }
+        }
+      } else if (channel === "email") {
+        const mine = await myAddresses();
+        recipients = editRecipients({ to: target.includes("@") ? [target] : [], cc: [] }, edits, mine);
+        if (!recipients.to.length) recipients = null;
       }
       if (channel === "slack") {
         const { data: p } = await db.from("people").select("slack_user_id, name").ilike("name", `%${clean(target)}%`).not("slack_user_id", "is", null).limit(1).maybeSingle();
         if (p?.slack_user_id) target = p.slack_user_id;
         if (!accountId) accountId = (await db.from("connected_accounts").select("id").eq("provider", "slack").eq("status", "active").limit(1).maybeSingle()).data?.id ?? null;
       }
+      const label = recipients ? recipientsLabel(recipients) : String(input.to);
       const { data, error } = await db
         .from("outbound_messages")
-        .insert({ channel, account_id: accountId, to_label: String(input.to), target, thread_ref: threadRef, body: String(input.body) })
+        .insert({
+          channel,
+          account_id: accountId,
+          to_label: label,
+          target: recipients?.to[0] ?? target,
+          thread_ref: threadRef,
+          body: String(input.body),
+          to_emails: recipients?.to ?? null,
+          cc_emails: recipients?.cc ?? null,
+        })
         .select("id")
         .single();
       if (error) throw error;
-      return `Drafted, not sent (draft_id ${data.id}). Nitya can approve in Haven: ${env.appBaseUrl()}/?approve=${data.id}, or say "send it" after you read it back.`;
+      return `Drafted, not sent (draft_id ${data.id}). It goes to: ${label}. Nitya can approve in Haven: ${env.appBaseUrl()}/?approve=${data.id}, or say "send it" after you read it back (including who it goes to).`;
     }
     case "health_today": {
       const days = Number(input.days ?? 7) || 7;

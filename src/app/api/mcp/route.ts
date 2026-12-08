@@ -22,7 +22,7 @@ function toolList() {
   });
 }
 
-const INSTRUCTIONS = `Haven is Nitya's personal system. It covers ALL of her email accounts (six Google Workspace accounts and two Outlook mailboxes, including shared contact@ inboxes), every calendar, her ClickUp "Nitya's Tasks" list, Gemini meeting notes, Whoop health data and a private documents vault. Times are IST (Asia/Calcutta). Anything sent on her behalf is drafted with draft_message and waits for her one-tap approval in Haven; never say a message was sent.`;
+const INSTRUCTIONS = `Haven is Nitya's personal system. It covers ALL of his email accounts (six Google Workspace accounts and two Outlook mailboxes, including shared contact@ inboxes), every calendar, his ClickUp "Nitya's Tasks" list, Gemini meeting notes, Whoop health data and a private documents vault. Times are IST (Asia/Calcutta). Anything sent on her behalf is drafted with draft_message and waits for his one-tap approval in Haven; never say a message was sent.`;
 
 async function handle(msg: Rpc): Promise<object | null> {
   const reply = (result: unknown) => ({ jsonrpc: "2.0", id: msg.id ?? null, result });

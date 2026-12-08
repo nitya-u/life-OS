@@ -5,6 +5,8 @@ import { clientForAccount } from "../google/oauth";
 import { graph, mailboxRoot } from "../microsoft/graph";
 import { postAsNitya } from "../slack/slack";
 import { commentOnTask } from "../clickup/sync";
+import { parseAddressList } from "../google/gmail-parse";
+import { mergeRecipients, replyAllRecipients, type Recipients } from "./recipients";
 
 export type Outbound = {
   id: string;
@@ -15,7 +17,43 @@ export type Outbound = {
   thread_ref: string | null;
   body: string;
   status: string;
+  to_emails?: string[] | null;
+  cc_emails?: string[] | null;
 };
+
+/** Every address Nitya sends as, across all mail accounts (so reply-all never copies himself). */
+export async function myAddresses(): Promise<Set<string>> {
+  const { data } = await adminClient().from("connected_accounts").select("external_account_id, send_as").in("provider", ["google", "microsoft"]);
+  const mine = new Set<string>();
+  for (const a of data ?? []) {
+    if (a.external_account_id?.includes("@")) mine.add(a.external_account_id.toLowerCase());
+    for (const s of (a.send_as as string[] | null) ?? []) mine.add(s.toLowerCase());
+  }
+  return mine;
+}
+
+/**
+ * Reply-all recipients for a Haven thread. Starts from the last message, and also keeps
+ * everyone on the last message someone else sent, so a reply that went to one person
+ * (Nitya's or an earlier Martha draft) doesn't shrink the chain for good.
+ */
+export async function threadRecipients(threadId: string, mine?: Set<string>): Promise<Recipients | null> {
+  const { data: msgs } = await adminClient()
+    .from("messages")
+    .select("direction, from_email, to_emails, cc_emails")
+    .eq("thread_id", threadId)
+    .order("sent_at", { ascending: false })
+    .limit(20);
+  if (!msgs?.length) return null;
+  const me = mine ?? (await myAddresses());
+  const of = (m: (typeof msgs)[number]) =>
+    replyAllRecipients({ from: m.from_email, to: (m.to_emails as string[]) ?? [], cc: (m.cc_emails as string[]) ?? [], fromMe: m.direction === "outbound" }, me);
+  const last = of(msgs[0]);
+  const lastIn = msgs.find((m) => m.direction === "inbound");
+  return lastIn && lastIn !== msgs[0] ? mergeRecipients(last, of(lastIn)) : last;
+}
+
+const toGraph = (l: string[]) => l.map((address) => ({ emailAddress: { address } }));
 
 /** wa.me link with the text filled in. WhatsApp has no compliant API for personal chats, so Nitya taps send herself. */
 export function whatsappLink(phone: string, text: string) {
@@ -27,10 +65,11 @@ function encodeHeader(v: string) {
   return /^[\x20-\x7e]*$/.test(v) ? v : `=?UTF-8?B?${Buffer.from(v).toString("base64")}?=`;
 }
 
-export function buildRawEmail(o: { from: string; to: string; subject: string; body: string; inReplyTo?: string | null; references?: string | null }) {
+export function buildRawEmail(o: { from: string; to: string; cc?: string | null; subject: string; body: string; inReplyTo?: string | null; references?: string | null }) {
   const lines = [
     `From: ${o.from}`,
     `To: ${o.to}`,
+    ...(o.cc ? [`Cc: ${o.cc}`] : []),
     `Subject: ${encodeHeader(o.subject)}`,
     "MIME-Version: 1.0",
     'Content-Type: text/plain; charset="UTF-8"',
@@ -65,16 +104,26 @@ async function sendEmail(o: Outbound): Promise<string> {
     if (o.thread_ref) {
       const { data: t } = await db.from("threads").select("id").eq("account_id", acct.id).eq("external_id", o.thread_ref).maybeSingle();
       const { data: last } = t
-        ? await db.from("messages").select("external_id").eq("thread_id", t.id).eq("direction", "inbound").order("sent_at", { ascending: false }).limit(1).maybeSingle()
+        ? await db.from("messages").select("external_id").eq("thread_id", t.id).order("sent_at", { ascending: false }).limit(1).maybeSingle()
         : { data: null };
-      if (last) {
-        await graph(acct.id, `${root}/messages/${last.external_id}/reply`, { method: "POST", body: { comment: o.body } });
-        return `Replied from ${acct.external_account_id}`;
+      if (last && t) {
+        const r = o.to_emails?.length ? { to: o.to_emails, cc: o.cc_emails ?? [] } : await threadRecipients(t.id);
+        // replyAll keeps the chain; the explicit list is what Nitya saw (and maybe edited) on the draft.
+        const message = r?.to.length ? { toRecipients: toGraph(r.to), ccRecipients: toGraph(r.cc) } : undefined;
+        await graph(acct.id, `${root}/messages/${last.external_id}/replyAll`, { method: "POST", body: { comment: o.body, ...(message ? { message } : {}) } });
+        return `Replied from ${acct.external_account_id} to ${[...(r?.to ?? []), ...(r?.cc ?? [])].join(", ") || "everyone on the thread"}`;
       }
     }
     await graph(acct.id, `${root}/sendMail`, {
       method: "POST",
-      body: { message: { subject: subjectFor(o), body: { contentType: "Text", content: o.body }, toRecipients: [{ emailAddress: { address: o.target } }] } },
+      body: {
+        message: {
+          subject: subjectFor(o),
+          body: { contentType: "Text", content: o.body },
+          toRecipients: toGraph(o.to_emails?.length ? o.to_emails : [o.target]),
+          ccRecipients: toGraph(o.cc_emails ?? []),
+        },
+      },
     });
     return `Sent from ${acct.external_account_id}`;
   }
@@ -83,9 +132,15 @@ async function sendEmail(o: Outbound): Promise<string> {
   let subject = subjectFor(o);
   let inReplyTo: string | null = null;
   let references: string | null = null;
-  let to = o.target;
+  let to = o.to_emails?.length ? o.to_emails.join(", ") : o.target;
+  let cc = o.cc_emails?.length ? o.cc_emails.join(", ") : "";
   if (o.thread_ref) {
-    const thread = await gmail.users.threads.get({ userId: "me", id: o.thread_ref, format: "metadata", metadataHeaders: ["Message-ID", "References", "Subject", "From", "Reply-To"] });
+    const thread = await gmail.users.threads.get({
+      userId: "me",
+      id: o.thread_ref,
+      format: "metadata",
+      metadataHeaders: ["Message-ID", "References", "Subject", "From", "Reply-To", "To", "Cc"],
+    });
     const msgs = thread.data.messages ?? [];
     const last = msgs[msgs.length - 1];
     const h = (n: string) => last?.payload?.headers?.find((x) => x.name?.toLowerCase() === n.toLowerCase())?.value ?? null;
@@ -93,11 +148,20 @@ async function sendEmail(o: Outbound): Promise<string> {
     references = h("References");
     const s = h("Subject") ?? "";
     subject = /^re:/i.test(s) ? s : `Re: ${s}`;
-    if (!to.includes("@")) to = h("Reply-To") ?? h("From") ?? to;
+    if (!o.to_emails?.length) {
+      // Older drafts without a saved list: reply-all from the last message's headers.
+      const mine = await myAddresses();
+      const emails = (v: string | null) => parseAddressList(v).map((a) => a.email);
+      const r = replyAllRecipients({ from: h("From"), replyTo: emails(h("Reply-To"))[0] ?? null, to: emails(h("To")), cc: emails(h("Cc")) }, mine);
+      if (r.to.length) {
+        to = r.to.join(", ");
+        cc = r.cc.join(", ");
+      } else if (!to.includes("@")) to = h("Reply-To") ?? h("From") ?? to;
+    }
   }
-  const raw = buildRawEmail({ from: acct.external_account_id, to, subject, body: o.body, inReplyTo, references });
+  const raw = buildRawEmail({ from: acct.external_account_id, to, cc, subject, body: o.body, inReplyTo, references });
   await gmail.users.messages.send({ userId: "me", requestBody: { raw, threadId: o.thread_ref ?? undefined } });
-  return `Sent from ${acct.external_account_id}`;
+  return `Sent from ${acct.external_account_id} to ${[to, cc].filter(Boolean).join(", ")}`;
 }
 
 function subjectFor(o: Outbound) {
