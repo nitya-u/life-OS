@@ -8,6 +8,7 @@ import { writeWeeklyReview } from "@/lib/notion/sync";
 import { weekStartIST } from "@/lib/life/format";
 import { waterNudge } from "@/lib/health/nudges";
 import { writeHealthReview } from "@/lib/health/review";
+import { sendDailySpend } from "@/lib/spend/report";
 
 export const maxDuration = 300;
 
@@ -18,6 +19,7 @@ export const maxDuration = 300;
  *   ?job=reconcile  close open tasks that later email already resolved (also runs inside triage)
  *   ?job=weekly   Sunday 18:00 IST: score last week's plan, draft next week, health review
  *   ?job=health   every 30 minutes: water reminders (sent only when due)
+ *   ?job=spend    08:00 IST: yesterday's Claude API spend by feature, plus month to date
  */
 async function handle(req: Request) {
   if (!isCronAuthorized(req)) return NextResponse.json({ error: "unauthorized" }, { status: 401 });
@@ -36,6 +38,7 @@ async function handle(req: Request) {
       }
     }
     if (job === "health") out.water = await waterNudge();
+    if (job === "spend") out.spend = await sendDailySpend();
     if (job === "weekly") {
       // Runs Sunday evening, so "this week" is the one that's ending.
       const ending = weekStartIST();

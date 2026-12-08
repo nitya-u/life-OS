@@ -99,7 +99,7 @@ Never store passwords, PINs, CVVs or OTPs. ID and account numbers belong in Nity
   last.content = `<context>Now: ${now} (IST)</context>\n\n${last.content}`;
 
   for (let i = 0; i < 5; i++) {
-    const response = await claude().beta.messages.create({ model: env.claudeModel(), max_tokens: 1500, ...FALLBACK, output_config: { effort: "low" }, system, tools: TOOLS, messages });
+    const response = await claude("partner-chat").beta.messages.create({ model: env.claudeModel(), max_tokens: 1500, ...FALLBACK, output_config: { effort: "low" }, system, tools: TOOLS, messages });
     if (response.stop_reason === "refusal") return NextResponse.json({ reply: "I can't help with that one." });
     messages.push({ role: "assistant", content: response.content });
     const calls = response.content.filter((b): b is Anthropic.Beta.BetaToolUseBlock => b.type === "tool_use");

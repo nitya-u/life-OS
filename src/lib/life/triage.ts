@@ -46,7 +46,7 @@ export async function triageTasks(limit = 40) {
     refs.set(`T${i + 1}`, t.id);
     return `T${i + 1}: ${t.title}${t.details ? ` — ${t.details.slice(0, 200)}` : ""} | P${t.priority}${t.due_at ? ` | due ${t.due_at.slice(0, 10)}` : ""}${t.category ? ` | ClickUp category ${t.category}` : ""}${t.businesses ? ` | ${t.businesses.slug}` : ""}${t.threads?.subject ? ` | from email "${t.threads.subject}"` : ""}`;
   });
-  const response = await claude().beta.messages.parse({
+  const response = await claude("triage").beta.messages.parse({
     model: env.claudeModel(),
     max_tokens: 8000,
     ...FALLBACK,
@@ -137,7 +137,7 @@ export async function writeBrief(opts: { syncWhoop?: boolean } = {}) {
 <tasks>${(tasks.data ?? []).map((x) => `${x.title} (P${x.priority}${x.due_at ? `, due ${x.due_at.slice(0, 10)}` : ""}${x.blocking_others ? ", someone waiting" : ""})`).join("; ")}</tasks>
 <replies_owed>${(waiting.data ?? []).map((w) => w.subject).join("; ") || "none"}</replies_owed>
 <health>\n${healthPrompt(day, (health.data ?? []) as HealthRow[])}\n</health>`;
-  const response = await claude().beta.messages.parse({
+  const response = await claude("morning-brief").beta.messages.parse({
     model: env.claudeModel(),
     max_tokens: 2000,
     ...FALLBACK,

@@ -46,7 +46,7 @@ export async function runMartha(history: MarthaTurn[], opts: { via: Via; onText?
   let firstText = 0;
   let spoken = "";
   for (let i = 0; i < (opts.maxSteps ?? 6); i++) {
-    const stream = claude().beta.messages.stream({
+    const stream = claude(voice ? "voice" : "martha").beta.messages.stream({
       model: voice ? env.voiceModel() : env.claudeModel(),
       max_tokens: voice ? 1024 : 4096,
       ...FALLBACK,

@@ -31,7 +31,7 @@ Respect his constraints (injuries, vegetarian main meals). Suggest changes that 
 export async function writeHealthReview(weekStart: string, opts: { notify?: boolean } = {}) {
   const db = adminClient();
   const [summary, knowledge] = await Promise.all([weekSummary(db, weekStart), knowledgeText()]);
-  const response = await claude().beta.messages.parse({
+  const response = await claude("health-review").beta.messages.parse({
     model: env.claudeModel(),
     max_tokens: 6000,
     ...FALLBACK,

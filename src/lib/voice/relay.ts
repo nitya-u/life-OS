@@ -70,7 +70,7 @@ export async function runRelay(found: { key: string; relay: Relay }, incoming: M
   const history: MarthaTurn[] = [...relayHistory(found.relay, incoming)];
   let reply = "";
   for (let step = 0; step < 3; step++) {
-    const stream = claude().beta.messages.stream({
+    const stream = claude("voice").beta.messages.stream({
       model: env.voiceModel(),
       max_tokens: 400,
       ...FALLBACK,
