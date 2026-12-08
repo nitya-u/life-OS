@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { currentOwner } from "@/lib/supabase/server";
 import { isCronAuthorized } from "@/lib/jobs/auth";
 import { callNitya } from "@/lib/voice/elevenlabs";
+import { ringViaOpenai, openaiVoiceDefault } from "@/lib/voice/openai";
 import { getState, safeEqual, setState } from "@/lib/connectors/store";
 
 /** A personal key for one-tap shortcuts (iPhone Shortcuts "Get Contents of URL"). It can only ring Nitya's own phone. */
@@ -20,8 +21,14 @@ export async function POST(req: Request) {
   const last = await getState<{ at: number }>("voice.lastCall");
   if (last && Date.now() - last.at < 45_000) return NextResponse.json({ ok: true, note: "Already calling you" });
   await setState("voice.lastCall", { at: Date.now() });
-  const { firstMessage } = (await req.json().catch(() => ({}))) as { firstMessage?: string };
+  const { firstMessage, provider } = (await req.json().catch(() => ({}))) as { firstMessage?: string; provider?: "openai" | "elevenlabs" };
+  // OpenAI speech-to-speech when VOICE_PROVIDER=openai, or when the call asks for it (side-by-side trial).
+  const openai = provider ? provider === "openai" : openaiVoiceDefault();
   try {
+    if (openai) {
+      if (!process.env.NITYA_PHONE) throw new Error("Calling isn't set up yet (NITYA_PHONE missing)");
+      return NextResponse.json({ ok: true, provider: "openai", ...(await ringViaOpenai(process.env.NITYA_PHONE, firstMessage)) });
+    }
     return NextResponse.json({ ok: true, ...(await callNitya(firstMessage)) });
   } catch (e) {
     await setState("voice.lastCall", { at: 0 });
