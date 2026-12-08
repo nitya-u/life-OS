@@ -8,12 +8,14 @@ import { sendOutbound } from "../outbound/send";
 import { callNumber } from "../voice/elevenlabs";
 import { getState, setState } from "../connectors/store";
 import { last10 } from "../voice/history";
+import { logAction } from "./recent-actions";
 import type { Via } from "../vault/vault";
 
 /**
  * Tools that act in the world: send an approved draft, change the calendar, phone someone
- * with a message. Martha reads each one back and waits for Nitya's clear yes first (prompt
- * rule), and none of them is offered to the Claude app connector.
+ * with a message. When Nitya asks for the action directly Martha just does it; she asks first
+ * only for things she's suggesting herself (prompt rule). None is offered to the Claude app
+ * connector. Every success is logged to recent-actions so later turns know it happened.
  */
 
 const str = { type: "string" } as const;
@@ -26,14 +28,14 @@ export const ACTION_TOOLS: Anthropic.Beta.BetaToolUnion[] = [
   {
     name: "send_draft",
     description:
-      "Send a message drafted with draft_message. ONLY after you have read the draft back to Nitya (who it goes to and what it says) and his latest reply clearly says to send it.",
+      "Send a message drafted with draft_message. Send straight away when Nitya directly asked you to send it (and said what it should say); if you wrote the wording yourself or he hasn't said to send, show him the draft first.",
     strict: true,
     input_schema: obj({ draft_id: str }),
   },
   {
     name: "calendar_change",
     description:
-      "Create, move or cancel a calendar event on any of Nitya's calendars. Get event_id from the calendar tool. Times are IST as YYYY-MM-DDTHH:MM. For move, give the new start (end keeps the same length if null). For create, account_email picks the calendar (null = personal). Invitees get updates. ONLY after reading the change back and hearing his yes.",
+      "Create, move or cancel a calendar event on any of Nitya's calendars. Get event_id from the calendar tool. Times are IST as YYYY-MM-DDTHH:MM. For move, give the new start (end keeps the same length if null). For create, account_email picks the calendar (null = personal). Invitees get updates. Do it straight away when Nitya directly asked for this change; ask first only if you're suggesting it yourself or it would cancel/move a meeting with other people he didn't mention.",
     strict: true,
     input_schema: obj({
       action: { type: "string", enum: ["create", "move", "cancel"] },
@@ -48,9 +50,9 @@ export const ACTION_TOOLS: Anthropic.Beta.BetaToolUnion[] = [
   {
     name: "call_person",
     description:
-      "Phone someone (e.g. Rahela, Nitya's wife) from Haven's number. Martha introduces herself as calling for Nitya, delivers the message, answers only about it, and notes their reply for Nitya. Give phone with country code if you have it, else null to use the saved number. ONLY after reading back who and the exact message and hearing his yes.",
+      "Phone someone (e.g. Rahela, Nitya's wife) from Haven's number. The call opens with \"Hi <name>, this is Martha calling for Nitya.\" and then your message, so write only the message itself. Martha answers only about it and passes their reply to Nitya. Give phone with country code if you have it, else null to use the saved number. Call straight away when Nitya directly asked for the call; if it's your own idea, ask first. relevant_until: the IST time after which the call is pointless (e.g. the meeting start for 'running late'), as YYYY-MM-DDTHH:MM, or \"\" if it never goes stale. call_again: true only if Nitya explicitly asked to call the same person again.",
     strict: true,
-    input_schema: obj({ name: str, phone: nstr, message: str }),
+    input_schema: obj({ name: str, phone: nstr, message: str, relevant_until: str, call_again: { type: "boolean" } }),
   },
 ];
 
@@ -161,6 +163,11 @@ async function calendarChange(input: Record<string, unknown>): Promise<string> {
   return `Moved "${ev.title}" to ${say(startIso)}${others ? "; attendees were sent the update" : ""}.`;
 }
 
+/** The opening already says "Hi X, this is Martha calling for Nitya", so drop it if Martha wrote it too. */
+export function stripIntro(message: string): string {
+  return message.replace(/^(hi|hello|hey)\b[^.!?]*?(\.|,|!)?\s*(this is|it's|it is) martha[^.!?]*[.!?]\s*/i, "").trim() || message;
+}
+
 export type Relay = { name: string; message: string; at: number; noteId?: string; opening?: string };
 
 async function callPerson(input: Record<string, unknown>): Promise<string> {
@@ -175,11 +182,21 @@ async function callPerson(input: Record<string, unknown>): Promise<string> {
   const digits = phone.replace(/[^\d+]/g, "");
   const e164 = digits.startsWith("+") ? digits : digits.length === 10 ? `+91${digits}` : `+${digits}`;
   if (match && input.phone && match.phone !== e164) await db.from("people").update({ phone: e164 }).eq("id", match.id);
-  const message = String(input.message).trim();
+  const message = stripIntro(String(input.message).trim());
+  const until = String(input.relevant_until ?? "").trim();
+  if (until) {
+    let untilMs = NaN;
+    try {
+      untilMs = new Date(istInstant(until)).getTime();
+    } catch {}
+    if (!Number.isNaN(untilMs) && Date.now() > untilMs) return `Not calling: this was only useful until ${say(new Date(untilMs).toISOString())}, and that has passed. Tell Nitya and ask if he still wants it, or offer a message instead.`;
+  }
   const key = `voice.relay.${last10(e164)}`;
   // A retried request must not ring them twice.
   const prev = await getState<Relay>(key);
   if (prev && prev.message === message && Date.now() - prev.at < 2 * 60_000) return `Already calling ${prev.name} with that message.`;
+  if (prev && !input.call_again && Date.now() - prev.at < 6 * 3600_000)
+    return `Not calling: you already called ${prev.name} at ${say(new Date(prev.at).toISOString())} ("${prev.message}"). Tell Nitya; call again only if he explicitly asks (call_again true).`;
   const full = match?.name ?? name;
   // "Aishwarya (Aishu)" -> "Aishu": greet people by the name Nitya uses.
   const first = full.match(/\(([^)]+)\)/)?.[1]?.trim() || full.split(" ")[0];
@@ -187,6 +204,7 @@ async function callPerson(input: Record<string, unknown>): Promise<string> {
   await setState(key, { name: full, message, at: Date.now(), opening } satisfies Relay);
   // Martha opens with the message itself (needs "First message" override allowed on the agent's Security tab).
   await callNumber(e164, opening);
+  await logAction(`Phoned ${full} (${e164}) with: "${message}"`);
   return `Calling ${match?.name ?? name} now. I'll give the message and note anything they say back for Nitya.`;
 }
 
@@ -197,10 +215,14 @@ export async function runActionTool(name: string, input: Record<string, unknown>
     switch (name) {
       case "send_draft": {
         const r = await sendOutbound(String(input.draft_id));
+        if (r.status === "sent" && r.detail !== "Already sent") await logAction(`Sent draft ${input.draft_id}: ${r.detail}`);
         return r.link ? `${r.detail}: ${r.link}` : r.detail;
       }
-      case "calendar_change":
-        return await calendarChange(input);
+      case "calendar_change": {
+        const r = await calendarChange(input);
+        if (/^(Added|Cancelled|Moved) /.test(r)) await logAction(`Calendar: ${r}`);
+        return r;
+      }
       case "call_person":
         return await callPerson(input);
     }

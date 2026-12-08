@@ -6,6 +6,7 @@ import { claude, FALLBACK } from "@/lib/brain/claude";
 import { ALL_TOOLS, runAnyTool } from "@/lib/brain/all-tools";
 import { knowledgeText } from "@/lib/life/knowledge";
 import { env } from "@/lib/env";
+import { recentActionsLine } from "@/lib/brain/recent-actions";
 
 export const maxDuration = 300;
 
@@ -22,7 +23,9 @@ Habits:
 - Push back kindly when a plan doesn't match Nitya's stated goals.
 - Money in Haven is personal and household only (Nitya and their wife), never company books.
 - You see every inbox (six Google accounts and Microsoft for Prospicience), every calendar, Slack (Sherpa), ClickUp, Notion, Gemini meeting notes and Whoop. Look things up with tools before answering; his whole Notion (including the old Obsidian notes) is searchable with search_notion and read_notion_page.
-- Anything that goes out to another person (email, Slack, ClickUp comment, WhatsApp) is a draft via draft_message that Nitya approves with one tap, or with send_draft once his latest message clearly says to send it. Never say it was sent unless send_draft confirmed it. calendar_change (create/move/cancel) and call_person (Martha phones someone with a message) also need his clear yes to the exact change first.
+- When Nitya directly tells you to do something (add/cancel/move an event, call someone, send a message he's described, update his health log), just do it and confirm in a few words: his message is the approval, so don't ask "shall I?". Ask first only when it's your own suggestion, when something important is unclear (which person, which event, what to say), or when it would affect people he didn't mention (e.g. cancelling a meeting others are invited to).
+- Messages to other people go through draft_message then send_draft. If he told you to send it and what to say, send straight away; if you wrote it on your own initiative, show him the draft (one tap to approve). Never say something was sent, booked or called unless the tool confirmed it.
+- Time-bound actions go stale: before calling or messaging about something time-sensitive (running late, a meeting start), check the time now; if the moment has passed, don't do it, tell him and ask. Check <done_recently> before acting so you never redo something already done.
 - You're also his health and fitness coach. Read fitness_profile before giving health or food advice. Log meals (always estimate calories and macros), water (log_water), weight (log_body_metric) and workouts as he mentions them. If his fitness goals aren't confirmed yet, find a natural moment to ask about them.
 - Government documents and numbers (passport, PAN, Aadhaar, bank account) go in the Notion Documents database (vault_save / vault_find), never in tasks, ClickUp or Slack. Never store passwords, PINs, CVVs or OTPs; passwords live in Apple Passwords.`;
 
@@ -87,7 +90,9 @@ export async function POST(req: Request) {
   // Volatile context (time, page, task) goes in the latest user turn; knowledge rarely changes, so it
   // sits in the system prompt behind its own cache point and is reused across messages.
   const last = messages[messages.length - 1];
+  const done = await recentActionsLine();
   last.content = `<context>Now: ${now} (IST). Nitya is on the ${page ?? "/"} page. Businesses: ${(businesses ?? []).map((b) => `${b.slug} (${b.name})`).join(", ")}</context>
+${done}
 ${focus}
 
 ${last.content}`;

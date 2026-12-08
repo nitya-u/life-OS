@@ -7,6 +7,7 @@ import { getState, setState } from "../connectors/store";
 import type { Relay } from "../brain/action-tools";
 import type { MarthaTurn } from "../brain/martha";
 import { notifyNitya } from "../notify";
+import { logAction } from "../brain/recent-actions";
 
 const WINDOW = 30 * 60_000;
 
@@ -61,6 +62,7 @@ async function passBack(found: { key: string; relay: Relay }, message: string): 
   if (prev.some((p) => p.m === norm && Date.now() - p.at < 10 * 60_000)) return "Already passed on.";
   await setState(key, { items: [...prev.filter((p) => Date.now() - p.at < 3600_000), { m: norm, at: Date.now() }] });
   const who = found.relay.name.match(/\(([^)]+)\)/)?.[1] ?? found.relay.name.split(" ")[0];
+  await logAction(`${who} replied on the call: "${message}"`);
   await notifyNitya({ title: `${who} replied on the call`, body: `${message}\n\n(You asked me to tell them: "${found.relay.message}")`, url: "/", tag: `relay-${found.key}` });
   return "Passed on to Nitya.";
 }
