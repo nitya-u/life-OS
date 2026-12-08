@@ -7,8 +7,9 @@ import { clientForAccount, isAuthRevoked } from "./oauth";
 const WORKOUT = /\b(gym|workout|work out|run|running|yoga|pilates|swim|training|strength|hiit|spin|cycle|walk|tennis|badminton|padel)\b/i;
 const FOCUS = /\b(focus|deep work|heads? down|no meetings)\b/i;
 
-export function classifyEvent(e: Pick<calendar_v3.Schema$Event, "summary" | "attendees" | "eventType">) {
+export function classifyEvent(e: Pick<calendar_v3.Schema$Event, "summary" | "attendees" | "eventType" | "extendedProperties">) {
   const title = e.summary ?? "";
+  if (e.extendedProperties?.private?.haven_task) return "focus" as const; // a task Nitya time-blocked in Haven
   if (WORKOUT.test(title)) return "workout" as const;
   if (e.eventType === "focusTime" || FOCUS.test(title)) return "focus" as const;
   if ((e.attendees?.filter((a) => !a.self).length ?? 0) > 0) return "meeting" as const;

@@ -157,7 +157,7 @@ export function SuggestionList({ items, empty = "No delegation ideas right now."
   );
 }
 
-type TimelineItem = { id: string; starts_at: string; ends_at: string; title: string; lane: Lane; kind: "event" | "block"; sub?: string | null };
+type TimelineItem = { id: string; starts_at: string; ends_at: string; title: string; lane: Lane; kind: "event" | "block" | "task"; sub?: string | null };
 
 /** A day as a list with hanging times, like Notion Calendar's agenda. */
 export function DayList({ items, empty = "Nothing scheduled." }: { items: TimelineItem[]; empty?: string }) {
