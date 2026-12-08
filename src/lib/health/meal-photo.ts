@@ -25,7 +25,7 @@ export async function estimateMeal(opts: { photo?: { base64: string; mediaType: 
     content.push({ type: "image", source: { type: "base64", media_type: mt, data: opts.photo.base64 } });
   }
   content.push({ type: "text", text: `Estimate this meal for Nitya's food log.${opts.note ? ` His note: "${opts.note}".` : ""} Indian home food is common (roti, dal, sabzi, paneer, rice); estimate typical home portions unless the photo or note says otherwise.` });
-  const res = await claude().beta.messages.parse({
+  const res = await claude("meal-photo").beta.messages.parse({
     model: env.claudeModel(),
     max_tokens: 2000,
     ...FALLBACK,

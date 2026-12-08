@@ -96,7 +96,7 @@ ${taskLines.join("\n") || "No open tasks."}
 <last_week>${lastWeek}</last_week>
 ${opts.instruction ? `<nitya_asked>${opts.instruction}</nitya_asked>` : ""}`;
 
-  const response = await claude().beta.messages.parse({
+  const response = await claude("week-plan").beta.messages.parse({
     model: env.claudeModel(),
     max_tokens: 16000,
     ...FALLBACK,

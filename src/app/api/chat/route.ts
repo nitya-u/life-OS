@@ -99,7 +99,7 @@ ${last.content}`;
   const tools = ALL_TOOLS;
 
   for (let i = 0; i < 8; i++) {
-    const response = await claude().beta.messages.create({
+    const response = await claude("chat").beta.messages.create({
       model: env.claudeModel(),
       max_tokens: 4096,
       ...FALLBACK,

@@ -176,7 +176,7 @@ export async function extractThread(threadId: string): Promise<number> {
     })),
   });
 
-  const response = await claude().beta.messages.parse({
+  const response = await claude("email-reading").beta.messages.parse({
     model: env.claudeModel(),
     max_tokens: 16000,
     ...FALLBACK,
