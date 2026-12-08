@@ -246,3 +246,51 @@ export function Delta({ days, pick, better, unit = "" }: { days: VitalDay[]; pic
     </span>
   );
 }
+
+/**
+ * Recovery, sleep and strain as one Activity-style stack of rings (outer to inner).
+ * Each ring is a share of its own scale: recovery %, sleep performance %, strain of 21.
+ */
+export function NestedRings({
+  rings,
+  size = 112,
+  stroke = 11,
+  gap = 3,
+}: {
+  rings: { value: number | null; max: number; color: string; label: string }[];
+  size?: number;
+  stroke?: number;
+  gap?: number;
+}) {
+  const c = size / 2;
+  return (
+    <svg width={size} height={size} viewBox={`0 0 ${size} ${size}`} role="img" aria-label={rings.map((r) => `${r.label} ${r.value ?? "no data"}`).join(", ")} className="shrink-0">
+      {rings.map((ring, i) => {
+        const r = c - stroke / 2 - i * (stroke + gap);
+        if (r <= stroke / 2) return null;
+        const len = 2 * Math.PI * r;
+        const v = ring.value == null ? 0 : Math.max(0, Math.min(ring.max, ring.value)) / ring.max;
+        return (
+          <g key={ring.label}>
+            <circle cx={c} cy={c} r={r} fill="none" stroke={`color-mix(in srgb, ${ring.color} 18%, transparent)`} strokeWidth={stroke} />
+            {ring.value != null && v > 0 && (
+              <circle
+                className="ring-anim"
+                cx={c}
+                cy={c}
+                r={r}
+                fill="none"
+                stroke={ring.color}
+                strokeWidth={stroke}
+                strokeLinecap="round"
+                strokeDasharray={len}
+                strokeDashoffset={len * (1 - Math.max(v, 0.02))}
+                transform={`rotate(-90 ${c} ${c})`}
+              />
+            )}
+          </g>
+        );
+      })}
+    </svg>
+  );
+}

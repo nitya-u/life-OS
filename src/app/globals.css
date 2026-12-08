@@ -168,3 +168,11 @@ body {
     transition: stroke-dashoffset 0.9s cubic-bezier(0.2, 0.8, 0.2, 1);
   }
 }
+
+/* Horizontal swipe rows on phones: scroll without a visible bar. */
+.no-scrollbar {
+  scrollbar-width: none;
+}
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}

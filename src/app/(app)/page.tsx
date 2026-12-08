@@ -10,6 +10,8 @@ import { BalanceBars, DayList, QuestList, SuggestionList, WaitingList } from "@/
 import { activeQuests, brief, compass, db, eventLane, healthDays, latestPlan, moneyMonth, partnerRequestsOpen, suggestions, todayEvents, waitingOnMe, weekBalance } from "@/lib/life/data";
 import { dayLabel, greeting, money, nowMs, weekStartIST, ymdIST } from "@/lib/life/format";
 import { refreshBrief } from "./life-actions";
+import { MobileHome } from "@/components/home/MobileHome";
+import { getProfile } from "@/lib/health/stats";
 
 async function HomeContent() {
   const d = await db();
@@ -28,6 +30,11 @@ async function HomeContent() {
     latestPlan(d, weekStartIST()),
     d.from("outbound_messages").select("id, channel, to_label, body, created_at").eq("status", "draft").order("created_at", { ascending: false }).limit(10),
   ]);
+  const [{ data: water }, profile] = await Promise.all([
+    d.from("water_log").select("ml").gte("drank_at", new Date(`${today}T00:00:00+05:30`).toISOString()),
+    getProfile(d),
+  ]);
+  const waterMl = (water ?? []).reduce((s, w) => s + Number(w.ml ?? 0), 0);
   // Ring, stats and Martha's brief all read this one record (today's Whoop cycle).
   const vit = pickToday(health, today);
   const todayHealth = vit.scored;
@@ -44,8 +51,43 @@ async function HomeContent() {
     .slice(0, 5);
   const onboarded = c?.onboarding_step === "done";
 
+  // Phone tiles: the rest of life in one swipe.
+  const overdue = cash.checklist.filter((r) => !r.paid && r.personal && r.due && r.due <= today).length;
+  const plannedH = Object.values(balance.planned).reduce((s, v) => s + v, 0);
+  const actualH = Object.values(balance.actual).reduce((s, v) => s + v, 0);
+  const tiles = [
+    { href: "/health", label: "Water", value: `${(waterMl / 1000).toFixed(1)} L`, sub: `of ${(profile.water_ml / 1000).toFixed(1)} L`, bar: { pct: (waterMl / profile.water_ml) * 100, color: "var(--strain)" } },
+    {
+      href: "/money",
+      label: "Fixed costs",
+      value: cash.dueCount ? `${cash.paidCount}/${cash.dueCount} paid` : "—",
+      sub: overdue ? <span className="text-warn">{overdue} due now</span> : cash.dueCount ? `${money(cash.left, "INR", true)} left this month` : "Add on Money",
+      bar: cash.dueCount ? { pct: (cash.paidCount / cash.dueCount) * 100, color: "var(--good)" } : undefined,
+    },
+    { href: "/week", label: "This week", value: balance.plan ? `${Math.round(actualH)}h` : "No plan", sub: balance.plan ? `of ${Math.round(plannedH)}h planned` : "Ask Martha to draft", bar: balance.plan && plannedH ? { pct: (actualH / plannedH) * 100, color: "var(--goal)" } : undefined },
+    { href: "/goals", label: "Quests", value: quests.length ? `${quests.length} active` : "None yet", sub: quests[0]?.title ?? "Set with Martha" },
+    { href: "/delegate", label: "Hand off", value: sugg.length ? `${sugg.length} ideas` : "—", sub: sugg[0]?.tasks?.title ?? "Martha is learning" },
+    ...(requests.length ? [{ href: "/household", label: "From Aishu", value: `${requests.length} open`, sub: requests[0]?.body }] : []),
+  ];
+
   return (
     <>
+      <div className="lg:hidden">
+        <MobileHome
+          greeting={`${greeting()}, Nitya`}
+          date={dayLabel(today)}
+          today={vit.row}
+          lastScored={vit.lastScored}
+          brief={b}
+          upcoming={upcoming}
+          waiting={waiting}
+          tiles={tiles}
+          drafts={drafts ?? []}
+          onboarded={onboarded}
+          refreshBrief={refreshBrief}
+        />
+      </div>
+      <div className="hidden lg:block">
       <PageHeader
         title={`${greeting()}, Nitya`}
         sub={dayLabel(today)}
@@ -206,6 +248,7 @@ async function HomeContent() {
             </ul>
           </Section>
         )}
+      </div>
       </div>
     </>
   );
