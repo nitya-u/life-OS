@@ -6,7 +6,9 @@ type Person = { id: string; name: string; clickup_user_id?: string | null };
 
 /** Nitya's EA. Every task from Nitya's ClickUp list goes through her (Nitya, 7 Dec). */
 export async function findRahela(): Promise<Person | null> {
-  const { data } = await adminClient().from("people").select("*").ilike("name", "rahela%").limit(1).maybeSingle();
+  // There can be more than one "Rahela" (a manual entry and the ClickUp Team Directory one):
+  // prefer the one ClickUp knows, or assigning the task there silently does nothing.
+  const { data } = await adminClient().from("people").select("*").ilike("name", "rahela%").order("clickup_user_id", { ascending: true, nullsFirst: false }).limit(1).maybeSingle();
   return (data as Person | null) ?? null;
 }
 
