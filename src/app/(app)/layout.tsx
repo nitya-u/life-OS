@@ -4,6 +4,7 @@ import { Logo } from "@/components/Logo";
 import { Sidebar } from "@/components/nav/Sidebar";
 import { MobileTabs } from "@/components/nav/MobileTabs";
 import { MarthaPanel } from "@/components/martha/MarthaPanel";
+import { CallDock } from "@/components/martha/CallDock";
 import { Icon } from "@/components/ui/icons";
 
 export default function AppLayout({ children }: LayoutProps<"/">) {
@@ -24,6 +25,7 @@ export default function AppLayout({ children }: LayoutProps<"/">) {
       <MobileTabs />
       <Suspense fallback={null}>
         <MarthaPanel />
+        <CallDock />
       </Suspense>
     </div>
   );

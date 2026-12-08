@@ -3,6 +3,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { usePathname, useRouter } from "next/navigation";
 import { Icon } from "@/components/ui/icons";
 import type { MarthaOpen } from "./OpenMartha";
+import { callMartha } from "./CallDock";
 
 type Turn = { role: "user" | "assistant"; text: string };
 type Mode = NonNullable<MarthaOpen["mode"]>;
@@ -223,9 +224,16 @@ export function MarthaPanel({ endpoint = "/api/chat", name = "Martha", suggestio
             </div>
           </div>
           <div className="flex items-center gap-1">
-            <a href="/talk" className="btn-quiet btn-sm" onClick={() => setOpen(false)}>
-              Talk
-            </a>
+            <button
+              type="button"
+              className="btn-quiet btn-sm"
+              onClick={() => {
+                setOpen(false);
+                callMartha();
+              }}
+            >
+              Call
+            </button>
             {turns.length > 0 && (
               <button
                 className="btn-quiet btn-sm"
@@ -246,7 +254,7 @@ export function MarthaPanel({ endpoint = "/api/chat", name = "Martha", suggestio
         <div ref={listRef} className="flex-1 space-y-3 overflow-y-auto px-4 py-4 text-[15px] leading-relaxed">
           {turns.length === 0 && (
             <div className="space-y-3">
-              <p className="text-muted">Ask anything, or tell me something to remember. Tap the mic to dictate, or Talk for a live conversation.</p>
+              <p className="text-muted">Ask anything, or tell me something to remember. Tap the mic to dictate, or Call for a live conversation.</p>
               <div className="flex flex-wrap gap-1.5">
                 {suggestions.map((s) => (
                   <button key={s} className="btn-quiet btn-sm" onClick={() => void send(s)}>
