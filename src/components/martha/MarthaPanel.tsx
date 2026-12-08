@@ -13,8 +13,10 @@ type Recognition = {
   interimResults: boolean;
   onresult: (e: { results: ArrayLike<ArrayLike<{ transcript: string }>> }) => void;
   onend: () => void;
+  onerror: ((e: { error?: string }) => void) | null;
   start: () => void;
   stop: () => void;
+  abort?: () => void;
 };
 
 const STORE = "haven-martha-turns";
@@ -110,25 +112,73 @@ export function MarthaPanel({ endpoint = "/api/chat", name = "Martha", suggestio
     return () => window.removeEventListener("keydown", onKey);
   }, []);
 
+  const stopTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  // Ends dictation for sure: iPhone (above all the home-screen app) sometimes never fires onend,
+  // which left the mic pulsing and the panel stuck.
+  const endVoice = useCallback(() => {
+    if (stopTimer.current) clearTimeout(stopTimer.current);
+    stopTimer.current = null;
+    const rec = recRef.current;
+    recRef.current = null;
+    if (rec) {
+      rec.onresult = () => {};
+      rec.onend = () => {};
+      rec.onerror = null;
+      try {
+        (rec.abort ?? rec.stop).call(rec);
+      } catch {}
+    }
+    setListening(false);
+  }, []);
+
+  useEffect(() => endVoice, [endVoice]);
+
   function toggleVoice() {
+    if (listening) {
+      // Keep what was heard: stop() lets a pending result arrive, then force-close shortly after.
+      try {
+        recRef.current?.stop();
+      } catch {}
+      if (stopTimer.current) clearTimeout(stopTimer.current);
+      stopTimer.current = setTimeout(endVoice, 1500);
+      return;
+    }
     const W = window as unknown as { SpeechRecognition?: new () => Recognition; webkitSpeechRecognition?: new () => Recognition };
     const Ctor = W.SpeechRecognition ?? W.webkitSpeechRecognition;
     if (!Ctor) {
-      setTurns((t) => [...t, { role: "assistant", text: "Voice isn't available in this browser yet. Type for now." }]);
+      setTurns((t) => [...t, { role: "assistant", text: "Voice isn't available here yet. Type for now, or open Talk to Martha." }]);
       return;
     }
-    if (listening) {
-      recRef.current?.stop();
+    let rec: Recognition;
+    try {
+      rec = new Ctor();
+    } catch {
+      setTurns((t) => [...t, { role: "assistant", text: "The mic didn't start. Type for now, or open Talk to Martha." }]);
       return;
     }
-    const rec = new Ctor();
     rec.lang = "en-IN";
     rec.interimResults = false;
-    rec.onresult = (e) => void send(Array.from(e.results).map((r) => r[0].transcript).join(" "));
-    rec.onend = () => setListening(false);
+    rec.onresult = (e) => {
+      const heard = Array.from(e.results).map((r) => r[0].transcript).join(" ");
+      endVoice();
+      void send(heard);
+    };
+    rec.onend = endVoice;
+    rec.onerror = (e) => {
+      endVoice();
+      if (e.error === "not-allowed" || e.error === "service-not-allowed")
+        setTurns((t) => [...t, { role: "assistant", text: "I can't use the mic here. Check Haven's microphone permission, or open Talk to Martha." }]);
+    };
     recRef.current = rec;
     setListening(true);
-    rec.start();
+    // Never leave the mic hanging: give up after 20 seconds.
+    stopTimer.current = setTimeout(endVoice, 20_000);
+    try {
+      rec.start();
+    } catch {
+      endVoice();
+    }
   }
 
   // iPhone Safari keeps the page height when the keyboard opens; size the sheet to what's actually visible.
@@ -173,6 +223,9 @@ export function MarthaPanel({ endpoint = "/api/chat", name = "Martha", suggestio
             </div>
           </div>
           <div className="flex items-center gap-1">
+            <a href="/talk" className="btn-quiet btn-sm" onClick={() => setOpen(false)}>
+              Talk
+            </a>
             {turns.length > 0 && (
               <button
                 className="btn-quiet btn-sm"
@@ -193,7 +246,7 @@ export function MarthaPanel({ endpoint = "/api/chat", name = "Martha", suggestio
         <div ref={listRef} className="flex-1 space-y-3 overflow-y-auto px-4 py-4 text-[15px] leading-relaxed">
           {turns.length === 0 && (
             <div className="space-y-3">
-              <p className="text-muted">Ask anything, or tell me something to remember. Hold the mic to talk.</p>
+              <p className="text-muted">Ask anything, or tell me something to remember. Tap the mic to dictate, or Talk for a live conversation.</p>
               <div className="flex flex-wrap gap-1.5">
                 {suggestions.map((s) => (
                   <button key={s} className="btn-quiet btn-sm" onClick={() => void send(s)}>
