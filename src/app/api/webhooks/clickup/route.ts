@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { firstDelivery, hmacHex, safeEqual } from "@/lib/connectors/store";
-import { pullTask, webhookSecret } from "@/lib/clickup/sync";
+import { pullLatestComment, pullTask, webhookSecret } from "@/lib/clickup/sync";
 
 export const maxDuration = 60;
 
@@ -15,5 +15,6 @@ export async function POST(req: Request) {
   const eventId = `${body.webhook_id}:${body.event}:${body.task_id}:${body.history_items?.map((h) => h.id).join(",") ?? Date.now()}`;
   if (!(await firstDelivery("clickup", eventId))) return NextResponse.json({ ok: true, duplicate: true });
   if (body.task_id) await pullTask(body.task_id, body.event === "taskDeleted");
+  if (body.task_id && (body.event === "taskCommentPosted" || body.event === "taskCommentUpdated")) await pullLatestComment(body.task_id).catch((e) => console.error("clickup comment", e));
   return NextResponse.json({ ok: true });
 }

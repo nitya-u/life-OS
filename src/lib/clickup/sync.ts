@@ -242,6 +242,29 @@ export async function assignTask(taskId: string, clickupUserId: string): Promise
   await pullTask(t.external_id);
 }
 
+/**
+ * Someone commented on a task in Nitya's list: keep the newest comment that isn't his on the task,
+ * so a delegate's report-back shows in Haven, and tell him when it's on a task he handed off.
+ */
+export async function pullLatestComment(clickupTaskId: string): Promise<void> {
+  const db = adminClient();
+  const { data: task } = await db.from("tasks").select("id, title, owner, last_update_at").eq("external_id", clickupTaskId).maybeSingle();
+  if (!task) return;
+  const me = await myClickUpId();
+  const { comments } = await cu<{ comments: { comment_text: string; date: string; user: { id: number; username: string } }[] }>(`/task/${clickupTaskId}/comment`);
+  const latest = comments
+    .filter((c) => String(c.user.id) !== me && c.comment_text?.trim())
+    .sort((a, b) => Number(b.date) - Number(a.date))[0];
+  if (!latest) return;
+  const at = msToIso(latest.date)!;
+  if (task.last_update_at && new Date(task.last_update_at).getTime() >= new Date(at).getTime()) return;
+  await db.from("tasks").update({ last_update_text: latest.comment_text.trim().slice(0, 2000), last_update_by: latest.user.username, last_update_at: at }).eq("id", task.id);
+  if (task.owner === "delegate") {
+    const { notifyNitya } = await import("../notify");
+    await notifyNitya({ title: `${latest.user.username} on "${task.title}"`, body: latest.comment_text.trim().slice(0, 300), url: "/tasks?tab=team", tag: `task-${task.id}` }).catch(() => undefined);
+  }
+}
+
 export async function commentOnTask(clickupTaskId: string, text: string): Promise<void> {
   await cu(`/task/${clickupTaskId}/comment`, { method: "POST", body: { comment_text: text, notify_all: true } });
 }
