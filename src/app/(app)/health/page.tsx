@@ -1,7 +1,7 @@
 import { Suspense } from "react";
 import { Loading } from "@/components/Loading";
 import { PageHeader, Section, Empty } from "@/components/ui/Page";
-import { Ring, Bar } from "@/components/ui/Ring";
+import { Bar } from "@/components/ui/Ring";
 import { Submit } from "@/components/ui/Submit";
 import { OpenMartha } from "@/components/martha/OpenMartha";
 import { PhotoForm } from "@/components/health/PhotoForm";
@@ -9,6 +9,8 @@ import { PushToggle } from "@/components/health/PushToggle";
 import { WaterPrompt } from "@/components/health/WaterPrompt";
 import { Markdown } from "@/components/health/Markdown";
 import { Trend } from "@/components/health/Trend";
+import { Delta, Dial, RecoveryBars, SleepBars, Spark, StrainGauge, pickToday, recoveryBand, sleepBand, strainWord } from "@/components/health/Vitals";
+import { healthDays } from "@/lib/life/data";
 import { adminClient } from "@/lib/supabase/admin";
 import { currentOwner } from "@/lib/supabase/server";
 import { addDays, dayLabel, weekStartIST, ymdIST } from "@/lib/life/format";
@@ -25,7 +27,8 @@ async function HealthContent() {
   const today = ymdIST();
   const ws = weekStartIST();
   const { start, end } = dayBounds(today);
-  const [profile, week, weights, { data: meals }, { data: plans }, { data: review }, { data: photos }, { data: subs }] = await Promise.all([
+  const [vitals, profile, week, weights, { data: meals }, { data: plans }, { data: review }, { data: photos }, { data: subs }] = await Promise.all([
+    healthDays(d, 7),
     getProfile(d),
     dayStats(d, ws, addDays(ws, 6)),
     weightSeries(d, 365),
@@ -36,7 +39,12 @@ async function HealthContent() {
     d.from("push_subscriptions").select("id").limit(1),
   ]);
   const t = week.find((x) => x.day === today) ?? week.at(-1)!;
-  const lastWhoop = [...week].reverse().find((x) => x.recovery_pct != null && x.day <= today);
+  // Same rule as Home and Martha's brief: today's Whoop record only.
+  const vit = pickToday(vitals, today);
+  const lastWhoop = vit.scored;
+  const band = recoveryBand(lastWhoop?.recovery_pct);
+  const sBand = sleepBand(lastWhoop?.sleep_performance_pct);
+  const strain = vit.row?.day_strain ?? null;
   const workoutPlan = plans?.find((p) => p.kind === "workout");
   const dietPlan = plans?.find((p) => p.kind === "diet");
   const dow = DOW[(new Date(`${today}T12:00:00+05:30`).getUTCDay() + 6) % 7];
@@ -89,26 +97,72 @@ async function HealthContent() {
         </section>
       )}
 
-      <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
-        {/* Today: recovery and the planned session */}
-        <section className="card flex flex-col gap-4">
-          <div className="flex items-center gap-4">
-            <Ring value={lastWhoop?.recovery_pct ?? null} size={112} stroke={10} sub="recovery" />
-            <div className="grid flex-1 grid-cols-3 gap-2 text-center">
-              <div>
-                <p className="big text-lg">{lastWhoop?.sleep_hours ? `${lastWhoop.sleep_hours}h` : "—"}</p>
-                <p className="label">Sleep</p>
-              </div>
-              <div>
-                <p className="big text-lg">{t.strain ?? "—"}</p>
-                <p className="label">Strain</p>
-              </div>
-              <div>
-                <p className="big text-lg">{lastWhoop?.hrv_ms ? Math.round(lastWhoop.hrv_ms) : "—"}</p>
-                <p className="label">HRV</p>
-              </div>
-            </div>
+      {/* Body today: three dials, then 7-day trends */}
+      <section className="card mb-4">
+        <div className="mb-3 flex items-center justify-between gap-2">
+          <h2 className="label">Body today</h2>
+          <span className="text-[11px] text-muted">{vit.row ? "From Whoop" : "Waiting for Whoop"}{!lastWhoop && vit.lastScored ? ` · last scored ${dayLabel(vit.lastScored.day, { weekday: "short" })}: ${vit.lastScored.recovery_pct}%` : ""}</span>
+        </div>
+        <div className="grid grid-cols-3 gap-2 sm:gap-6">
+          <div className="flex flex-col items-center gap-2 text-center">
+            <Dial value={lastWhoop?.recovery_pct ?? null} color={band.color} size={128} stroke={11} unit="%" label="Recovery" caption="recovery" />
+            <p className="text-sm font-medium" style={{ color: band.color }}>{lastWhoop ? band.word : "Not scored yet"}</p>
+            <p className="text-[11px] text-muted">
+              RHR {lastWhoop?.resting_hr ?? "—"} · HRV {lastWhoop?.hrv_ms ? Math.round(lastWhoop.hrv_ms) : "—"} ms
+            </p>
           </div>
+          <div className="flex flex-col items-center gap-2 text-center">
+            <StrainGauge value={strain} size={128} stroke={11} />
+            <p className="text-sm font-medium">Strain</p>
+            <p className="text-[11px] text-muted">{strain != null ? `${strainWord(strain)} day so far · 0–21` : "0–21 scale"}</p>
+          </div>
+          <div className="flex flex-col items-center gap-2 text-center">
+            <Dial
+              value={lastWhoop?.sleep_performance_pct ?? null}
+              color="var(--sleep)"
+              size={128}
+              stroke={11}
+              label="Sleep performance"
+              center={lastWhoop?.sleep_hours != null ? `${lastWhoop.sleep_hours}h` : undefined}
+              caption={lastWhoop?.sleep_need_hours ? `of ${lastWhoop.sleep_need_hours}h need` : "sleep"}
+            />
+            <p className="text-sm font-medium">
+              Sleep{lastWhoop?.sleep_performance_pct != null && <span className="font-normal text-muted"> · {lastWhoop.sleep_performance_pct}%</span>}
+            </p>
+            <p className="text-[11px]" style={{ color: lastWhoop?.sleep_performance_pct != null ? sBand.color : "var(--muted)" }}>{lastWhoop?.sleep_performance_pct != null ? sBand.word : "—"}</p>
+          </div>
+        </div>
+        <div className="mt-5 grid grid-cols-2 gap-4 border-t border-line pt-4 lg:grid-cols-4">
+          <div>
+            <p className="label mb-2">Recovery · 7 days</p>
+            <RecoveryBars days={vitals} today={today} height={44} />
+          </div>
+          <div>
+            <p className="label mb-2">Sleep vs need · 7 nights</p>
+            <SleepBars days={vitals} today={today} height={44} />
+          </div>
+          <div>
+            <div className="mb-1 flex items-baseline justify-between gap-1">
+              <p className="label">HRV</p>
+              <Delta days={vitals} pick={(x) => x.hrv_ms} better="up" unit=" ms" />
+            </div>
+            <Spark days={vitals} pick={(x) => x.hrv_ms} color="var(--good)" height={44} unit=" ms" />
+            <p className="mt-1 text-[10px] text-faint">Higher is better · dashed line is your 7-day average</p>
+          </div>
+          <div>
+            <div className="mb-1 flex items-baseline justify-between gap-1">
+              <p className="label">Resting heart rate</p>
+              <Delta days={vitals} pick={(x) => x.resting_hr} better="down" unit=" bpm" />
+            </div>
+            <Spark days={vitals} pick={(x) => x.resting_hr} color="var(--family)" height={44} unit=" bpm" />
+            <p className="mt-1 text-[10px] text-faint">Lower is better</p>
+          </div>
+        </div>
+      </section>
+
+      <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
+        {/* Today: the planned session and the week's training */}
+        <section className="card flex flex-col gap-4">
           <div>
             <p className="label mb-1">Today&apos;s training</p>
             {t.workouts.length ? (

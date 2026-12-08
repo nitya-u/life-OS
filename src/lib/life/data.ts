@@ -183,7 +183,7 @@ export async function weekBalance(d: DB, weekStart = weekStartIST()) {
 }
 
 export async function healthDays(d: DB, days = 14) {
-  const { data } = await d.from("health_daily").select("day, recovery_pct, hrv_ms, resting_hr, sleep_hours, sleep_performance_pct, day_strain").gte("day", addDays(ymdIST(), -days)).order("day");
+  const { data } = await d.from("health_daily").select("day, recovery_pct, hrv_ms, resting_hr, sleep_hours, sleep_performance_pct, sleep_need_hours, day_strain").gte("day", addDays(ymdIST(), -(days - 1))).lte("day", ymdIST()).order("day");
   return data ?? [];
 }
 

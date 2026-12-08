@@ -95,17 +95,37 @@ const BriefSchema = z.object({
   note: z.string().nullable().describe("One nudge or heads-up (a deadline, someone waiting long, a habit slipping), or null"),
 });
 
-/** Writes today's 8 AM brief. */
-export async function writeBrief() {
+type HealthRow = { day: string; recovery_pct: number | null; sleep_hours: number | null; sleep_performance_pct: number | null; hrv_ms: number | null; day_strain: number | null };
+
+/** What the brief may say about today's body: only today's Whoop row, never an earlier day's. */
+function healthPrompt(day: string, rows: HealthRow[]) {
+  const today = rows.find((r) => r.day === day && r.recovery_pct != null);
+  const earlier = rows.filter((r) => r.day < day);
+  const now = today
+    ? `TODAY (last night's sleep): recovery ${today.recovery_pct}%, sleep ${today.sleep_hours ?? "?"}h${today.sleep_performance_pct != null ? ` (${today.sleep_performance_pct}% of need)` : ""}, HRV ${today.hrv_ms != null ? Math.round(today.hrv_ms) : "?"} ms`
+    : "TODAY: Whoop hasn't scored last night's sleep yet. Don't quote any recovery or sleep number.";
+  const past = earlier.map((h) => `${h.day}: recovery ${h.recovery_pct ?? "?"}%, sleep ${h.sleep_hours ?? "?"}h`).join("; ");
+  return `${now}\nEarlier days, for trend only (never quote these as today's): ${past || "none"}`;
+}
+
+/** The Whoop numbers a brief was written from, so a later score can trigger a rewrite. */
+export type BriefBasis = { day: string; recovery_pct: number | null; sleep_hours: number | null };
+
+/** Writes today's 8 AM brief. Pulls Whoop first so the brief and the recovery ring read the same record. */
+export async function writeBrief(opts: { syncWhoop?: boolean } = {}) {
   const db = adminClient();
   const day = ymdIST();
+  if (opts.syncWhoop !== false) {
+    const { syncWhoop } = await import("@/lib/whoop/whoop");
+    await syncWhoop(2, { skipBriefCheck: true }).catch((e) => console.error("brief: whoop sync", e));
+  }
   const start = new Date(`${day}T00:00:00+05:30`).toISOString();
   const end = new Date(`${day}T23:59:59+05:30`).toISOString();
   const [events, tasks, waiting, health, plan, knowledge] = await Promise.all([
     db.from("calendar_events").select("title, starts_at, ends_at, kind").lt("starts_at", end).gt("ends_at", start).neq("status", "cancelled").order("starts_at"),
     db.from("tasks").select("title, priority, due_at, lane, blocking_others").in("status", ["todo", "doing"]).eq("owner", "me").order("priority").limit(25),
     db.from("threads").select("subject, last_message_at").eq("status", "needs_reply").order("last_message_at").limit(15),
-    db.from("health_daily").select("day, recovery_pct, sleep_hours").order("day", { ascending: false }).limit(3),
+    db.from("health_daily").select("day, recovery_pct, sleep_hours, sleep_performance_pct, hrv_ms, day_strain").lte("day", day).order("day", { ascending: false }).limit(4),
     db.from("plan_blocks").select("title, lane, starts_at, ends_at, week_plans!inner(status)").gte("starts_at", start).lt("starts_at", end).neq("week_plans.status", "superseded").order("starts_at"),
     knowledgeText(),
   ]);
@@ -116,16 +136,36 @@ export async function writeBrief() {
 <plan>${(plan.data ?? []).map((b) => `${t(b.starts_at)} ${b.title} [${b.lane}]`).join("; ") || "no plan yet"}</plan>
 <tasks>${(tasks.data ?? []).map((x) => `${x.title} (P${x.priority}${x.due_at ? `, due ${x.due_at.slice(0, 10)}` : ""}${x.blocking_others ? ", someone waiting" : ""})`).join("; ")}</tasks>
 <replies_owed>${(waiting.data ?? []).map((w) => w.subject).join("; ") || "none"}</replies_owed>
-<health>${(health.data ?? []).map((h) => `${h.day}: recovery ${h.recovery_pct ?? "?"}%, sleep ${h.sleep_hours ?? "?"}h`).join("; ") || "no data"}</health>`;
+<health>\n${healthPrompt(day, (health.data ?? []) as HealthRow[])}\n</health>`;
   const response = await claude().beta.messages.parse({
     model: env.claudeModel(),
     max_tokens: 2000,
     ...FALLBACK,
     output_config: { effort: "low", format: betaZodOutputFormat(BriefSchema) },
-    system: "You are Martha writing Nitya's 8 AM brief. Warm, brief, specific, no filler. Speak in first person as Martha.",
+    system: "You are Martha writing Nitya's 8 AM brief. Warm, brief, specific, no filler. Speak in first person as Martha. Only quote recovery, sleep or HRV numbers from the TODAY line of <health>; if it says not scored, don't give numbers.",
     messages: [{ role: "user", content: prompt }],
   });
   if (!response.parsed_output) return null;
-  await db.from("briefs").upsert({ day, body: response.parsed_output });
+  const t0 = ((health.data ?? []) as HealthRow[]).find((r) => r.day === day);
+  const basis: BriefBasis = { day, recovery_pct: t0?.recovery_pct ?? null, sleep_hours: t0?.sleep_hours ?? null };
+  await db.from("briefs").upsert({ day, body: { ...response.parsed_output, health: basis } });
   return response.parsed_output;
+}
+
+/**
+ * Called after each Whoop sync: if today's brief was written before Whoop scored the night
+ * (or from different numbers), rewrite it quietly so the brief matches the ring.
+ */
+export async function refreshBriefIfHealthChanged() {
+  const db = adminClient();
+  const day = ymdIST();
+  const [{ data: b }, { data: h }] = await Promise.all([
+    db.from("briefs").select("body").eq("day", day).maybeSingle(),
+    db.from("health_daily").select("recovery_pct, sleep_hours").eq("day", day).maybeSingle(),
+  ]);
+  if (!b || h?.recovery_pct == null) return false;
+  const basis = (b.body as { health?: BriefBasis }).health;
+  if (basis && basis.recovery_pct === h.recovery_pct && basis.sleep_hours === h.sleep_hours) return false;
+  await writeBrief({ syncWhoop: false });
+  return true;
 }

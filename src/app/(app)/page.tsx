@@ -3,7 +3,7 @@ import { Drafts } from "@/components/life/Drafts";
 import Link from "next/link";
 import { Loading } from "@/components/Loading";
 import { PageHeader, Section, Empty } from "@/components/ui/Page";
-import { Ring } from "@/components/ui/Ring";
+import { Delta, Dial, RecoveryBars, Spark, StrainGauge, pickToday, recoveryBand, sleepBand, strainWord } from "@/components/health/Vitals";
 import { Icon } from "@/components/ui/icons";
 import { OpenMartha } from "@/components/martha/OpenMartha";
 import { BalanceBars, DayList, QuestList, SuggestionList, WaitingList } from "@/components/life/blocks";
@@ -28,8 +28,10 @@ async function HomeContent() {
     latestPlan(d, weekStartIST()),
     d.from("outbound_messages").select("id, channel, to_label, body, created_at").eq("status", "draft").order("created_at", { ascending: false }).limit(10),
   ]);
-  const h = health.at(-1);
-  const todayHealth = h?.day === today ? h : null;
+  // Ring, stats and Martha's brief all read this one record (today's Whoop cycle).
+  const vit = pickToday(health, today);
+  const todayHealth = vit.scored;
+  const band = recoveryBand(todayHealth?.recovery_pct);
   const now = nowMs();
   const blocks = (plan?.blocks ?? []).filter((x) => ymdIST(new Date(x.starts_at)) === today);
   const mine = new Set(blocks.map((x) => x.google_event_id).filter(Boolean));
@@ -76,7 +78,11 @@ async function HomeContent() {
         {/* Brief + energy, then the rest of today: one card, no dead space */}
         <section className="card flex flex-col lg:col-span-2">
           <div className="flex items-start gap-5">
-            <Ring value={todayHealth?.recovery_pct ?? null} size={104} stroke={9} sub="recovery" />
+            <Link href="/health" className="flex w-[104px] shrink-0 flex-col gap-2" aria-label="Open Health">
+              <Dial value={todayHealth?.recovery_pct ?? null} color={band.color} size={104} stroke={9} unit="%" label="Recovery" caption={todayHealth ? "recovery" : vit.lastScored ? `yesterday ${vit.lastScored.recovery_pct}%` : "recovery"} />
+              <p className="text-center text-[11px] font-medium" style={{ color: todayHealth ? band.color : "var(--muted)" }}>{todayHealth ? band.word : "Not scored yet"}</p>
+              <RecoveryBars days={health} today={today} height={22} labels={false} />
+            </Link>
             <div className="min-w-0 flex-1">
               <p className="label">From Martha</p>
               {b ? (
@@ -102,17 +108,35 @@ async function HomeContent() {
                   </form>
                 </div>
               )}
-              <div className="mt-4 flex flex-wrap gap-x-6 gap-y-2 text-xs text-muted">
-                <span>
-                  Sleep <span className="big text-sm text-ink">{todayHealth?.sleep_hours ? `${Math.round(todayHealth.sleep_hours * 10) / 10}h` : "—"}</span>
-                </span>
-                <span>
-                  Strain <span className="big text-sm text-ink">{h?.day_strain ?? "—"}</span>
-                </span>
-                <span>
-                  HRV <span className="big text-sm text-ink">{todayHealth?.hrv_ms ? Math.round(todayHealth.hrv_ms) : "—"}</span>
-                </span>
+            </div>
+          </div>
+          <div className="mt-4 grid grid-cols-3 gap-2">
+            <div className="rounded-lg bg-surface px-3 py-2">
+              <p className="label">Sleep</p>
+              <p className="big text-lg leading-tight">
+                {todayHealth?.sleep_hours != null ? `${Math.round(todayHealth.sleep_hours * 10) / 10}h` : "—"}
+                {todayHealth?.sleep_need_hours ? <span className="text-xs font-normal text-muted"> / {todayHealth.sleep_need_hours}h</span> : null}
+              </p>
+              <div className="mt-1 h-1 overflow-hidden rounded-full bg-line">
+                <div className="h-full rounded-full" style={{ width: `${Math.min(100, todayHealth?.sleep_performance_pct ?? 0)}%`, background: "var(--sleep)" }} />
               </div>
+              <p className="mt-1 text-[11px] text-muted">{todayHealth?.sleep_performance_pct != null ? `${todayHealth.sleep_performance_pct}% · ${sleepBand(todayHealth.sleep_performance_pct).word}` : "—"}</p>
+            </div>
+            <div className="flex flex-col gap-1 rounded-lg bg-surface px-3 py-2 sm:flex-row sm:items-center sm:gap-2">
+              <div className="w-11 sm:order-2"><StrainGauge value={vit.row?.day_strain ?? null} size={44} stroke={5} caption={false} /></div>
+              <div className="min-w-0 sm:order-1 sm:flex-1">
+                <p className="label">Strain</p>
+                <p className="text-[11px] text-muted">{strainWord(vit.row?.day_strain)} · of 21</p>
+              </div>
+            </div>
+            <div className="rounded-lg bg-surface px-3 py-2">
+              <p className="label">HRV</p>
+              <p className="big text-lg leading-tight">
+                {todayHealth?.hrv_ms ? Math.round(todayHealth.hrv_ms) : "—"}
+                <span className="text-xs font-normal text-muted"> ms</span>
+              </p>
+              <Spark days={health} pick={(x) => x.hrv_ms} width={240} height={24} unit=" ms" />
+              <Delta days={health} pick={(x) => x.hrv_ms} better="up" unit=" ms" />
             </div>
           </div>
           <div className="mt-4 flex-1 border-t border-line pt-3">

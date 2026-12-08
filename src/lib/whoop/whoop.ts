@@ -100,7 +100,7 @@ type Sleep = { id: string; cycle_id: number; start: string; end: string; nap: bo
 type Workout = { id: string; start: string; end: string; sport_name?: string; score_state: string; score?: { strain: number; average_heart_rate: number; kilojoule: number } };
 
 /** Pulls the last N days of cycles, recovery, sleep and workouts into health_daily and workouts. */
-export async function syncWhoop(days = 3): Promise<{ days: number; workouts: number } | { skipped: string }> {
+export async function syncWhoop(days = 3, opts: { skipBriefCheck?: boolean } = {}): Promise<{ days: number; workouts: number; briefRewritten?: boolean } | { skipped: string }> {
   const accountId = await whoopAccount();
   if (!accountId) return { skipped: "not connected" };
   const token = await accessToken(accountId);
@@ -172,7 +172,13 @@ export async function syncWhoop(days = 3): Promise<{ days: number; workouts: num
   await syncBodyWeight(token).catch((e) => console.error("whoop body", e));
   await db.from("connected_accounts").update({ last_synced_at: new Date().toISOString(), last_error: null }).eq("id", accountId);
   await setState("whoop.last", { at: Date.now() });
-  return { days: rows.length, workouts: wRows.length };
+  let briefRewritten: boolean | undefined;
+  if (!opts.skipBriefCheck) {
+    // Keep Martha's brief in step with the ring when Whoop scores the night after the brief was written.
+    const { refreshBriefIfHealthChanged } = await import("@/lib/life/triage");
+    briefRewritten = await refreshBriefIfHealthChanged().catch((e) => (console.error("whoop: brief refresh", e), undefined));
+  }
+  return { days: rows.length, workouts: wRows.length, briefRewritten };
 }
 
 /** Weight from Whoop's body measurement, saved as today's reading when it changed. */
