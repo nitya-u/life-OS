@@ -3,7 +3,6 @@ import type Anthropic from "@anthropic-ai/sdk";
 import { adminClient } from "../supabase/admin";
 import { env } from "../env";
 import { searchEverything } from "../search-index";
-import { assignTask } from "../clickup/sync";
 import { myAddresses, threadRecipients } from "../outbound/send";
 import { editRecipients, recipientsLabel, type Recipients } from "../outbound/recipients";
 import { listVault, revealVaultItem, saveVaultItem, VAULT_KINDS, type Via, type VaultKind } from "../vault/vault";
@@ -56,9 +55,10 @@ export const CONNECTOR_TOOLS: Anthropic.Beta.BetaToolUnion[] = [
   },
   {
     name: "delegate_task",
-    description: "Assign one of Nitya's tasks to a team member in ClickUp (Nitya's Tasks list). Use find_person first if unsure who.",
+    description:
+      "Hand one of Nitya's tasks to a team member: it moves to their own ClickUp list (Nitya stays on it), and they get the brief with full context in ClickUp and on Slack. Tasks from Nitya's ClickUp list go to Rahela with a brief. Use find_person first if unsure who.",
     strict: true,
-    input_schema: obj({ task_id: str, person_name: str }),
+    input_schema: obj({ task_id: { ...str, description: "Haven task id" }, person_name: str, brief: { ...nstr, description: "What they should do, in Nitya's words, or null" } }),
   },
   {
     name: "draft_message",
@@ -207,8 +207,15 @@ export async function runConnectorTool(name: string, input: Input, ctx: { via: V
       const { data: people } = await db.from("people").select("id, name, clickup_user_id").ilike("name", `%${q}%`).not("clickup_user_id", "is", null).limit(3);
       if (!people?.length) return `I couldn't find ${input.person_name} in ClickUp's team directory.`;
       if (people.length > 1) return `More than one match: ${people.map((p) => p.name).join(", ")}. Which one?`;
-      await assignTask(String(input.task_id), people[0].clickup_user_id!);
-      return `Assigned to ${people[0].name} in ClickUp.`;
+      const { delegateTaskTo } = await import("../life/delegate");
+      let taskId = String(input.task_id);
+      if (!/^[0-9a-f-]{36}$/i.test(taskId)) {
+        const { data: t } = await db.from("tasks").select("id").eq("external_id", taskId).maybeSingle();
+        if (!t) return `I couldn't find task ${taskId} in Haven.`;
+        taskId = t.id;
+      }
+      const note = await delegateTaskTo(taskId, people[0].id, (input.brief as string | null) ?? null);
+      return `Handed to ${people[0].name}.${note}`;
     }
     case "draft_message": {
       const channel = String(input.channel);
