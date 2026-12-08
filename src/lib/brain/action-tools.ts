@@ -50,7 +50,7 @@ export const ACTION_TOOLS: Anthropic.Beta.BetaToolUnion[] = [
   {
     name: "call_person",
     description:
-      "Phone someone (e.g. Rahela, Nitya's wife) from Haven's number. The call opens with \"Hi <name>, this is Martha calling for Nitya.\" and then your message, so write only the message itself. Martha answers only about it and passes their reply to Nitya. Give phone with country code if you have it, else null to use the saved number. Call straight away when Nitya directly asked for the call; if it's your own idea, ask first. relevant_until: the IST time after which the call is pointless (e.g. the meeting start for 'running late'), as YYYY-MM-DDTHH:MM, or \"\" if it never goes stale. call_again: true only if Nitya explicitly asked to call the same person again.",
+      "Phone someone (e.g. Rahela, Nitya's wife) from Haven's number. The call opens with \"Hi <name>, this is Martha calling for Nitya.\" and then your message, so write only the message itself. Martha answers only about it and passes their reply to Nitya. Give phone with country code if you have it, else null to use the saved number. Call straight away when Nitya directly asked for the call; if it's your own idea, ask first. relevant_until: \"\" when Nitya asked for this call in his latest message (he knows the timing; calendars can be off). Only when you're acting on an earlier request or your own idea, give the IST time after which the call is pointless (e.g. the meeting start for 'running late') as YYYY-MM-DDTHH:MM. call_again: true only if Nitya explicitly asked to call the same person again.",
     strict: true,
     input_schema: obj({ name: str, phone: nstr, message: str, relevant_until: str, call_again: { type: "boolean" } }),
   },
