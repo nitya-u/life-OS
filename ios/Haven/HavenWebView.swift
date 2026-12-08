@@ -128,8 +128,8 @@ struct HavenWebView: UIViewRepresentable {
         }
 
         // "Hold the mic to talk": Haven's own pages get the mic without a second prompt.
-        func webView(_ webView: WKWebView, requestMediaCapturePermissionFor origin: WKSecurityOrigin, initiatedByFrame frame: WKFrameInfo, type: WKMediaCaptureType) async -> WKPermissionDecision {
-            isHavenHost(origin.host) ? .grant : .prompt
+        func webView(_ webView: WKWebView, requestMediaCapturePermissionFor origin: WKSecurityOrigin, initiatedByFrame frame: WKFrameInfo, type: WKMediaCaptureType, decisionHandler: @escaping @MainActor @Sendable (WKPermissionDecision) -> Void) {
+            decisionHandler(isHavenHost(origin.host) ? .grant : .prompt)
         }
 
         private func isHavenHost(_ host: String) -> Bool {
