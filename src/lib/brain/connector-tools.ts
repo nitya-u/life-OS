@@ -17,7 +17,8 @@ import { listVault, revealVaultItem, saveVaultItem, VAULT_KINDS, type Via, type 
 const str = { type: "string" } as const;
 const nstr = { type: ["string", "null"] } as const;
 const nint = { type: ["integer", "null"] } as const;
-const nlist = { anyOf: [{ type: "array", items: { type: "string" } }, { type: "null" }] } as const;
+// A plain list (empty = none). Not nullable: strict tools may hold at most 16 union-typed params in total.
+const list = { type: "array", items: { type: "string" } } as const;
 function obj(properties: Record<string, unknown>) {
   return { type: "object" as const, properties, required: Object.keys(properties), additionalProperties: false };
 }
@@ -70,9 +71,9 @@ export const CONNECTOR_TOOLS: Anthropic.Beta.BetaToolUnion[] = [
       body: str,
       thread_id: { ...nstr, description: "Haven thread id when replying to an email or Slack thread" },
       draft_id: { ...nstr, description: "Change an existing draft (its text and/or recipients) instead of making a new one; null for a new draft" },
-      remove: { ...nlist, description: "Email only: addresses or names to take off the reply, or null" },
-      add_to: { ...nlist, description: "Email only: addresses to add on To, or null" },
-      add_cc: { ...nlist, description: "Email only: addresses to add on Cc, or null" },
+      remove: { ...list, description: "Email only: addresses or names to take off the reply; [] for none" },
+      add_to: { ...list, description: "Email only: addresses to add on To; [] for none" },
+      add_cc: { ...list, description: "Email only: addresses to add on Cc; [] for none" },
     }),
   },
   {
