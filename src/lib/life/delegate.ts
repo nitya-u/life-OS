@@ -1,8 +1,9 @@
 import "server-only";
 import { adminClient } from "@/lib/supabase/admin";
 import { assignTask, commentOnTask } from "@/lib/clickup/sync";
+import { postAsNitya } from "@/lib/slack/slack";
 
-type Person = { id: string; name: string; clickup_user_id?: string | null };
+type Person = { id: string; name: string; clickup_user_id?: string | null; slack_user_id?: string | null };
 
 /** Nitya's EA. Every task from Nitya's ClickUp list goes through her (Nitya, 7 Dec). */
 export async function findRahela(): Promise<Person | null> {
@@ -50,14 +51,29 @@ export async function delegateTaskTo(taskId: string, personId: string, brief?: s
     })
     .eq("id", task.id);
   await db.from("delegation_suggestions").update({ status: "accepted", decided_at: new Date().toISOString() }).eq("task_id", task.id).eq("status", "suggested");
-  if (!task.external_id) return note;
-  try {
-    if (person.clickup_user_id) await assignTask(task.id, person.clickup_user_id);
-    if (brief) await commentOnTask(task.external_id, `${brief}\n(Please report back to Nitya when done.)`);
-    return `${note}${person.clickup_user_id ? " Assigned in ClickUp too." : ""}`;
-  } catch (e) {
-    return `${note} (ClickUp didn't take it: ${(e as Error).message})`;
+  let out = note;
+  if (task.external_id) {
+    try {
+      if (person.clickup_user_id) await assignTask(task.id, person.clickup_user_id);
+      if (brief) await commentOnTask(task.external_id, `${brief}\n(Please report back to Nitya when done.)`);
+      if (person.clickup_user_id) out += " Assigned in ClickUp too.";
+    } catch (e) {
+      out += ` (ClickUp didn't take it: ${(e as Error).message})`;
+    }
   }
+  // Nitya pressed "send" on this brief, so it goes to them on Slack from him as well (Slack is where Rahela looks first).
+  if (person.slack_user_id) {
+    const first = person.name.split(" ")[0];
+    const link = task.external_url ? `\nClickUp: ${task.external_url}` : "";
+    const text = `Hi ${first}, can you take this on: *${task.title}*${brief ? `\n${brief}` : ""}${link}\nPlease update me when it's done.`;
+    try {
+      await postAsNitya(person.slack_user_id, text);
+      out += " Sent on Slack.";
+    } catch (e) {
+      out += ` (Slack didn't send: ${(e as Error).message})`;
+    }
+  }
+  return out;
 }
 
 /** How Nitya clears a task that shouldn't be on his list, teaching Martha when he says why. */

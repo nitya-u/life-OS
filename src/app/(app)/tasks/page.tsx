@@ -50,6 +50,9 @@ type Row = {
   closed_by: string | null;
   closed_reason: string | null;
   sync_error: string | null;
+  last_update_text: string | null;
+  last_update_by: string | null;
+  last_update_at: string | null;
   synced_at: string | null;
   businesses: { name: string } | null;
   assignee: { name: string } | null;
@@ -58,7 +61,7 @@ type Row = {
 };
 
 const COLS =
-  "id, title, details, status, priority, due_at, owner, source, external_url, source_quote, created_at, completed_at, updated_at, closed_by, closed_reason, sync_error, synced_at, businesses(name), assignee:people!tasks_assignee_id_fkey(name), suggested:people!tasks_suggested_delegate_id_fkey(id, name), threads(id, subject, source, last_message_at, connected_accounts(external_account_id))";
+  "id, title, details, status, priority, due_at, owner, source, external_url, source_quote, created_at, completed_at, updated_at, closed_by, closed_reason, sync_error, synced_at, last_update_text, last_update_by, last_update_at, businesses(name), assignee:people!tasks_assignee_id_fkey(name), suggested:people!tasks_suggested_delegate_id_fkey(id, name), threads(id, subject, source, last_message_at, connected_accounts(external_account_id))";
 
 function srcOf(t: Row): Exclude<Src, "all"> {
   if (t.source === "clickup") return "clickup";
@@ -254,6 +257,12 @@ function TaskRow({ t, tab, team, rahela, now }: { t: Row; tab: Tab; team: { id: 
         <div className="min-w-0 flex-1">
           <p className={`text-sm font-medium ${tab === "closed" ? "text-muted line-through decoration-faint" : ""}`}>{t.title}</p>
           {tab !== "closed" && t.details && <p className="mt-0.5 line-clamp-2 text-sm text-muted">{t.details}</p>}
+          {t.last_update_text && tab !== "sort" && (
+            <p className="mt-1 rounded-md bg-surface px-2 py-1 text-xs text-muted">
+              <span className="font-medium text-ink">{t.last_update_by ?? "Update"}</span>
+              {t.last_update_at ? ` · ${since(t.last_update_at)} ago` : ""}: {t.last_update_text.length > 280 ? `${t.last_update_text.slice(0, 280)}…` : t.last_update_text}
+            </p>
+          )}
           {tab === "sort" && t.source_quote && <blockquote className="mt-1 border-l-2 border-line pl-2 text-xs italic text-muted">“{t.source_quote}”</blockquote>}
           <p className="mt-1 flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-xs text-faint">
             {t.external_url ? (
@@ -323,7 +332,7 @@ function HandOff({ t, team, rahela }: { t: Row; team: { id: string; name: string
         {viaRahela ? (
           <>
             <input type="hidden" name="person_id" value={rahela!.id} />
-            <p className="text-[11px] text-muted">From Nitya&apos;s Tasks, so it goes to Rahela. She assigns it in ClickUp and reports back.</p>
+            <p className="text-[11px] text-muted">From Nitya&apos;s Tasks, so it goes to Rahela: assigned to her in ClickUp, your brief as a ClickUp comment and a Slack message from you. Her ClickUp replies show here.</p>
           </>
         ) : (
           <select name="person_id" defaultValue={first?.id} className="field h-8 py-0 text-xs" aria-label={`Hand "${t.title}" to`}>
