@@ -13,6 +13,8 @@ export function useMarthaCall(onTurnDone?: () => void) {
   const [error, setError] = useState("");
   const [speaking, setSpeaking] = useState(false);
   const [muted, setMuted] = useState(false);
+  const [caption, setCaption] = useState("");
+  const [since, setSince] = useState<number | null>(null);
   const pc = useRef<RTCPeerConnection | null>(null);
   const mic = useRef<MediaStream | null>(null);
   const audio = useRef<HTMLAudioElement | null>(null);
@@ -33,6 +35,8 @@ export function useMarthaCall(onTurnDone?: () => void) {
     }
     setSpeaking(false);
     setMuted(false);
+    setCaption("");
+    setSince(null);
     setState("idle");
   }, []);
 
@@ -55,7 +59,10 @@ export function useMarthaCall(onTurnDone?: () => void) {
       mic.current.getTracks().forEach((t) => conn.addTrack(t, mic.current!));
       const events = conn.createDataChannel("oai-events");
       events.onmessage = (m) => {
-        const e = JSON.parse(m.data as string) as { type: string };
+        const e = JSON.parse(m.data as string) as { type: string; delta?: string; transcript?: string };
+        if (e.type === "response.created") setCaption("");
+        if (e.type === "response.output_audio_transcript.delta" && e.delta) setCaption((c) => (c + e.delta).slice(-400));
+        if (e.type === "response.output_audio_transcript.done" && e.transcript) setCaption(e.transcript.slice(-400));
         if (e.type === "output_audio_buffer.started") setSpeaking(true);
         if (e.type === "output_audio_buffer.stopped" || e.type === "output_audio_buffer.cleared") setSpeaking(false);
         if (e.type === "response.done") turnDone.current?.();
@@ -66,8 +73,13 @@ export function useMarthaCall(onTurnDone?: () => void) {
       const offer = await conn.createOffer();
       await conn.setLocalDescription(offer);
       const res = await fetch("/api/voice/openai/session", { method: "POST", body: offer.sdp, headers: { "Content-Type": "application/sdp" } });
-      if (!res.ok) throw new Error(((await res.json().catch(() => ({}))) as { error?: string }).error ?? "Couldn't reach Martha.");
+      if (!res.ok) {
+        const body = (await res.json().catch(() => ({}))) as { error?: string };
+        console.error("Martha call failed", body.error);
+        throw new Error(res.status === 503 ? (body.error ?? "Calls aren't set up yet.") : "Martha couldn't pick up just now. Try again in a moment.");
+      }
       await conn.setRemoteDescription({ type: "answer", sdp: await res.text() });
+      setSince(Date.now());
       setState("live");
     } catch (e) {
       hangUp();
@@ -83,5 +95,5 @@ export function useMarthaCall(onTurnDone?: () => void) {
     setMuted(next);
   }, [muted]);
 
-  return { state, error, speaking, muted, start, hangUp, toggleMute };
+  return { state, error, speaking, muted, caption, since, start, hangUp, toggleMute };
 }
