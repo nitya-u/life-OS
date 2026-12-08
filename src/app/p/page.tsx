@@ -89,7 +89,7 @@ async function PartnerHome() {
         <Section title="Household spending this month">
           <p className="big text-3xl">{money(cash.variable)}</p>
           <p className="text-xs text-muted">
-            plus {money(cash.fixed)} fixed each month{cash.income ? ` · ${money(cash.left)} left of ${money(cash.income)}` : ""}
+            plus {money(cash.fixedPaid)} of fixed costs paid so far ({cash.paidCount} of {cash.dueCount}){cash.received ? ` · ${money(cash.left)} left of ${money(cash.received)} received` : ""}
           </p>
           <ul className="mt-3 space-y-1.5">
             {top.map(([c, v]) => (
@@ -110,12 +110,13 @@ async function PartnerHome() {
         <Section title="Shared money">
           {cash.recurring.length || cash.investments.length || cash.goals.length ? (
             <ul className="divide-y divide-line text-sm">
-              {cash.recurring.map((r) => (
+              {cash.checklist.map((r) => (
                 <li key={r.id} className="flex justify-between py-1.5">
                   <span>
-                    {r.name} <span className="text-xs text-faint">{r.kind === "income" ? "income" : r.cadence}</span>
+                    {r.paid ? "✓ " : ""}
+                    {r.name} <span className="text-xs text-faint">{r.paid ? "paid" : r.cadence}</span>
                   </span>
-                  <span className={r.kind === "income" ? "text-good" : "text-muted"}>{money(Number(r.amount), r.currency)}</span>
+                  <span className="text-muted">{money(r.paid ? Number(r.paid.amount) : r.amount, r.currency)}</span>
                 </li>
               ))}
               {cash.investments.map((i) => (

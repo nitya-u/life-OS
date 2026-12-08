@@ -58,11 +58,11 @@ async function run(name: string, input: Record<string, unknown>, userId: string)
       const m = await moneyMonth(d);
       return JSON.stringify({
         spent_this_month: money(m.variable),
-        fixed_per_month: money(m.fixed),
-        income_per_month: m.income ? money(m.income) : null,
-        left: m.income ? money(m.left) : null,
+        fixed_paid_this_month: `${money(m.fixedPaid)} (${m.paidCount} of ${m.dueCount} ticked; ${money(m.fixedLeft)} still to pay)`,
+        income_received_this_month: m.received ? money(m.received) : null,
+        left: m.received ? money(m.left) : null,
         by_category: m.byCategory.slice(0, 8).map(([c, v]) => `${c}: ${money(v)}`),
-        recurring: m.recurring.map((r) => `${r.name} ${money(Number(r.amount), r.currency)} ${r.kind === "income" ? "income" : r.cadence}`),
+        fixed_costs: m.checklist.map((r) => `${r.name} ${money(r.paid ? Number(r.paid.amount) : r.amount, r.currency)} ${r.paid ? "paid" : "not paid yet"}`),
         investments: m.investments.map((i) => `${i.name}: ${money(Number(i.value), i.currency)}`),
         goals: m.goals.map((g) => `${g.name}: ${money(Number(g.saved ?? 0), g.currency)} of ${money(Number(g.target), g.currency)}`),
       });

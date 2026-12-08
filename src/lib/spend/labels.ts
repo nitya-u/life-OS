@@ -11,6 +11,7 @@ const LABELS: Record<string, string> = {
   "week-plan": "Weekly plan",
   "health-review": "Health review",
   "meal-photo": "Meal photos",
+  "statement-audit": "Reading bank statements",
   other: "Other",
 };
 export const featureLabel = (f: string) => LABELS[f] ?? f;

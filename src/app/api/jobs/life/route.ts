@@ -9,6 +9,7 @@ import { weekStartIST } from "@/lib/life/format";
 import { waterNudge } from "@/lib/health/nudges";
 import { writeHealthReview } from "@/lib/health/review";
 import { sendDailySpend } from "@/lib/spend/report";
+import { weeklyMoneyNudge } from "@/lib/money/weekly";
 
 export const maxDuration = 300;
 
@@ -20,6 +21,7 @@ export const maxDuration = 300;
  *   ?job=weekly   Sunday 18:00 IST: score last week's plan, draft next week, health review
  *   ?job=health   every 30 minutes: water reminders (sent only when due)
  *   ?job=spend    08:00 IST: yesterday's Claude API spend by feature, plus month to date
+ *   ?job=money    Monday 09:00 IST: weekly statement audit reminder and what's still unpaid
  */
 async function handle(req: Request) {
   if (!isCronAuthorized(req)) return NextResponse.json({ error: "unauthorized" }, { status: 401 });
@@ -39,6 +41,7 @@ async function handle(req: Request) {
     }
     if (job === "health") out.water = await waterNudge();
     if (job === "spend") out.spend = await sendDailySpend();
+    if (job === "money") out.money = await weeklyMoneyNudge();
     if (job === "weekly") {
       // Runs Sunday evening, so "this week" is the one that's ending.
       const ending = weekStartIST();

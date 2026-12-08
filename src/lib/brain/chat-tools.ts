@@ -52,9 +52,9 @@ export const CHAT_TOOLS: Anthropic.Beta.BetaToolUnion[] = [
   },
   {
     name: "log_expense",
-    description: "Log a personal or household expense (Haven tracks Nitya's and their wife's money, not company books). Guess a short category like Groceries, Eating out, Travel, Home, Kids, Health, Shopping, Bills.",
+    description: "Log a personal or household expense that has actually been paid (Haven tracks Nitya's and Aishu's money, not company books). For EMIs, staff, insurance, SIPs and other fixed costs use mark_fixed_paid instead. Guess a short category like Groceries, Eating out, Travel, Home, Kids, Health, Shopping, Bills.",
     strict: true,
-    input_schema: obj({ amount: { type: "number" }, currency: { type: "string", enum: ["INR", "USD"] }, merchant: nstr, category: nstr, paid_by: { type: "string", enum: ["nitya", "partner", "joint"] } }),
+    input_schema: obj({ amount: { type: "number" }, currency: { type: "string", enum: ["INR", "USD"] }, merchant: nstr, category: nstr, paid_by: { type: "string", enum: ["nitya", "partner", "joint"] }, account: { anyOf: [{ type: "string", enum: ["nitya", "aishu", "huf", "joint"] }, { type: "null" }], description: "Bank account it came out of, if known" } }),
   },
   {
     name: "search_memory",
@@ -144,6 +144,7 @@ export async function runChatTool(name: string, input: Input): Promise<string> {
         merchant: (input.merchant as string) ?? null,
         category: (input.category as string) ?? null,
         paid_by: (input.paid_by as string) ?? "nitya",
+        account: (input.account as string) ?? null,
         household: true,
         source: "chat",
       });

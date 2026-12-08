@@ -171,11 +171,11 @@ async function HomeContent() {
         </Section>
 
         <Section title="Money this month" right={<Link href="/money" className="text-xs text-muted hover:text-ink">Money →</Link>}>
-          {cash.income || cash.fixed || cash.variable ? (
+          {cash.received || cash.out || cash.dueCount ? (
             <div className="grid grid-cols-3 gap-2">
               {[
-                ["In", cash.income],
-                ["Out", cash.fixed + cash.variable],
+                ["In", cash.received],
+                ["Out", cash.out],
                 ["Left", cash.left],
               ].map(([k, v]) => (
                 <div key={k as string}>

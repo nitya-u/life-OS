@@ -3,6 +3,7 @@ import { serverClient } from "@/lib/supabase/server";
 import { todayRange } from "@/lib/time";
 import { addDays, istInstant, weekStartIST, ymdIST } from "./format";
 import { guessLane, type Lane, LANES } from "./lanes";
+import { addMonths, checklist, monthEnd, monthStart, monthTotals, perMonth, type FixedItem } from "@/lib/money/ledger";
 
 type DB = Awaited<ReturnType<typeof serverClient>>;
 
@@ -210,23 +211,46 @@ export async function suggestions(d: DB, limit = 10) {
 }
 
 export async function moneyMonth(d: DB) {
-  const ymd = ymdIST();
-  const monthStart = `${ymd.slice(0, 8)}01`;
-  const [{ data: recurring }, { data: spent }, { data: inv }, { data: goals }] = await Promise.all([
-    d.from("recurring_items").select("id, name, kind, amount, currency, cadence, category, owner, next_due, source").eq("active", true).order("amount", { ascending: false }),
-    d.from("expenses").select("id, amount, currency, category, merchant, spent_at, paid_by").is("business_id", null).gte("spent_at", istInstant(monthStart, "00:00")).order("spent_at", { ascending: false }),
+  const today = ymdIST();
+  const start = monthStart(today);
+  const end = monthEnd(today);
+  // Payments from the last 15 months, so an overdue yearly cost still shows as paid.
+  const paySince = addMonths(start, -15);
+  const [{ data: recurring }, { data: spent }, { data: inv }, { data: goals }, { data: payments }, { data: receipts }, { data: accounts }] = await Promise.all([
+    d.from("recurring_items").select("id, name, kind, amount, currency, cadence, category, owner, next_due, due_day, account, personal, source, notes").eq("active", true).order("amount", { ascending: false }),
+    d.from("expenses").select("id, amount, currency, category, merchant, spent_at, paid_by, account").is("business_id", null).gte("spent_at", istInstant(start, "00:00")).order("spent_at", { ascending: false }),
     d.from("investments").select("id, name, kind, institution, value, currency, monthly_contribution, owner, as_of").order("value", { ascending: false }),
     d.from("money_goals").select("id, name, target, saved, currency, target_date, owner").order("target_date", { ascending: true, nullsFirst: false }),
+    d.from("fixed_payments").select("id, recurring_id, period, amount, currency, paid_on, account, source").gte("period", paySince).order("paid_on", { ascending: false }),
+    d.from("income_receipts").select("id, amount, currency, kind, account, received_on, from_name, source, notes").gte("received_on", start).lte("received_on", end).order("received_on", { ascending: false }),
+    d.from("money_accounts").select("key, name, holder, bank, role").eq("active", true).order("sort"),
   ]);
-  const perMonth = (amount: number, cadence: string) => (cadence === "weekly" ? amount * 4.33 : cadence === "quarterly" ? amount / 3 : cadence === "yearly" ? amount / 12 : amount);
+  const rec = (recurring ?? []).map((r) => ({ ...r, amount: Number(r.amount), personal: r.personal !== false }));
+  const fixedItems = rec.filter((r) => r.kind === "expense") as (FixedItem & (typeof rec)[number])[];
+  const { rows, later } = checklist(fixedItems, (payments ?? []).map((p) => ({ ...p, amount: Number(p.amount) })), today);
+  const got = (receipts ?? []).map((r) => ({ ...r, amount: Number(r.amount) }));
+  const t = monthTotals({ rows, receipts: got, spent: (spent ?? []).map((e) => ({ ...e, amount: Number(e.amount) })) });
   const inr = (r: { currency: string }) => r.currency === "INR";
-  const income = (recurring ?? []).filter((r) => r.kind === "income" && inr(r)).reduce((s, r) => s + perMonth(Number(r.amount), r.cadence), 0);
-  const fixed = (recurring ?? []).filter((r) => r.kind === "expense" && inr(r)).reduce((s, r) => s + perMonth(Number(r.amount), r.cadence), 0);
-  const variable = (spent ?? []).filter(inr).reduce((s, e) => s + Number(e.amount), 0);
   const invested = (inv ?? []).filter(inr).reduce((s, i) => s + Number(i.value), 0);
   const byCategory = new Map<string, number>();
   for (const e of (spent ?? []).filter(inr)) byCategory.set(e.category ?? "Other", (byCategory.get(e.category ?? "Other") ?? 0) + Number(e.amount));
-  return { recurring: recurring ?? [], spent: spent ?? [], investments: inv ?? [], goals: goals ?? [], income, fixed, variable, invested, left: income - fixed - variable, byCategory: [...byCategory.entries()].sort((a, b) => b[1] - a[1]), perMonth };
+  for (const r of rows) if (r.paid && r.personal && inr(r)) byCategory.set("Fixed costs", (byCategory.get("Fixed costs") ?? 0) + Number(r.paid.amount));
+  return {
+    today,
+    recurring: rec,
+    checklist: rows,
+    later,
+    expectedIncome: rec.filter((r) => r.kind === "income"),
+    receipts: got,
+    accounts: accounts ?? [],
+    spent: spent ?? [],
+    investments: inv ?? [],
+    goals: goals ?? [],
+    ...t,
+    invested,
+    byCategory: [...byCategory.entries()].sort((a, b) => b[1] - a[1]),
+    perMonth,
+  };
 }
 
 export async function compass(d: DB) {

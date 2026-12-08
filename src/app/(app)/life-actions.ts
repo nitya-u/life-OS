@@ -54,6 +54,7 @@ export async function captureExpense(form: FormData) {
     merchant: str(form, "merchant"),
     category: str(form, "category"),
     paid_by: str(form, "paid_by") ?? "nitya",
+    account: str(form, "account"),
     household: true,
     source: "manual",
   });
@@ -317,6 +318,12 @@ export async function addRecurring(form: FormData) {
     category: str(form, "category"),
     owner: str(form, "owner") ?? "joint",
     next_due: str(form, "next_due"),
+    account: str(form, "account"),
+    due_day: (() => {
+      const d = num(form, "due_day");
+      return d != null && d >= 1 && d <= 31 ? Math.round(d) : null;
+    })(),
+    personal: form.get("personal") !== "no",
   });
   done("/money");
 }
