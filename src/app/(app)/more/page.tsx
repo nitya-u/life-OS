@@ -10,7 +10,7 @@ const GROUPS: { title: string; items: { href: string; label: string; sub: string
       { href: "/goals", label: "Goals", sub: "Compass, areas and quests", icon: "goals" },
       { href: "/delegate", label: "Delegate", sub: "What to hand off, and to whom", icon: "delegate" },
       { href: "/priorities", label: "Priorities", sub: "Rank businesses, explain changes", icon: "building" },
-      { href: "/inbox", label: "Inbox", sub: "Every account in one place", icon: "inbox" },
+      { href: "/tasks", label: "Tasks", sub: "ClickUp, email and Slack in one list", icon: "inbox" },
     ],
   },
   {

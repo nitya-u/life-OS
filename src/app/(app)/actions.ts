@@ -5,6 +5,10 @@ import { after } from "next/server";
 import { renewOutlookSubscriptions } from "@/lib/microsoft/subscriptions";
 import { runSync } from "@/lib/jobs/sync";
 import { serverClient, currentOwner } from "@/lib/supabase/server";
+import { pushTaskNow } from "@/lib/clickup/sync";
+
+/** ClickUp hears about a close/reopen within seconds, not at the next 10-minute sync. */
+const toClickUp = (id: string) => after(() => pushTaskNow(id));
 
 async function db() {
   if (!(await currentOwner())) throw new Error("Not signed in");
@@ -13,6 +17,7 @@ async function db() {
 
 export async function acceptTask(id: string) {
   await (await db()).from("tasks").update({ status: "todo", owner: "me" }).eq("id", id);
+  toClickUp(id);
   revalidatePath("/", "layout");
 }
 
@@ -24,11 +29,13 @@ export async function delegateTask(id: string, personId: string) {
 
 export async function dismissTask(id: string) {
   await (await db()).from("tasks").update({ status: "dropped" }).eq("id", id);
+  toClickUp(id);
   revalidatePath("/", "layout");
 }
 
 export async function completeTask(id: string) {
   await (await db()).from("tasks").update({ status: "done", completed_at: new Date().toISOString(), closed_by: "me" }).eq("id", id);
+  toClickUp(id);
   revalidatePath("/", "layout");
 }
 
@@ -105,5 +112,6 @@ export async function addSharedMailbox(form: FormData) {
 /** Undo a close Martha made from a later email. */
 export async function reopenTask(id: string) {
   await (await db()).from("tasks").update({ status: "todo", completed_at: null, closed_by: null, closed_reason: null }).eq("id", id);
+  toClickUp(id);
   revalidatePath("/", "layout");
 }

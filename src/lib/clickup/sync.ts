@@ -177,33 +177,57 @@ export async function pushTasks(limit = 40): Promise<{ created: number; updated:
     }
   }
 
-  // Edits made in Haven after the last sync (2 s of slack for the touch trigger).
-  const { data: edited } = await db
-    .from("tasks")
-    .select("id, external_id, title, status, priority, due_at, updated_at, synced_at")
-    .not("external_id", "is", null)
-    .not("synced_at", "is", null)
-    .limit(200);
-  for (const t of (edited ?? []).filter((x) => new Date(x.updated_at).getTime() - new Date(x.synced_at!).getTime() > 2000)) {
-    try {
-      await cu(`/task/${t.external_id}`, {
-        method: "PUT",
-        body: {
-          name: t.title,
-          status: statusToClickUp(t.status as HavenStatus, statusNames),
-          priority: t.priority,
-          due_date: t.due_at ? new Date(t.due_at).getTime() : null,
-          archived: t.status === "dropped" ? true : undefined,
-        },
-      });
-      await db.from("tasks").update({ synced_at: new Date().toISOString(), sync_error: null }).eq("id", t.id);
-      result.updated++;
-    } catch (e) {
-      result.failed++;
-      await db.from("tasks").update({ sync_error: String(e).slice(0, 500), synced_at: new Date().toISOString() }).eq("id", t.id);
-    }
+  // Edits made in Haven after the last sync (2 s of slack for the touch trigger). The comparison runs in
+  // the database (tasks_pending_push), not on an arbitrary page of rows: with ~1,500 ClickUp tasks a plain
+  // .limit(200) missed most edits, so closes made in Haven sometimes never reached ClickUp.
+  const { data: edited, error: editedErr } = await db.rpc("tasks_pending_push", { max_rows: 100 });
+  if (editedErr) throw new Error(`tasks_pending_push: ${editedErr.message}`);
+  for (const t of (edited ?? []) as PushRow[]) {
+    if (await pushEdit(t, statusNames)) result.updated++;
+    else result.failed++;
   }
   return result;
+}
+
+type PushRow = { id: string; external_id: string; title: string; status: string; priority: number; due_at: string | null };
+
+/** Sends one task's Haven state (name, status, priority, due) to ClickUp. True when ClickUp took it. */
+async function pushEdit(t: PushRow, statusNames: string[]): Promise<boolean> {
+  const db = adminClient();
+  try {
+    await cu(`/task/${t.external_id}`, {
+      method: "PUT",
+      body: {
+        name: t.title,
+        status: statusToClickUp(t.status as HavenStatus, statusNames),
+        priority: t.priority,
+        due_date: t.due_at ? new Date(t.due_at).getTime() : null,
+        archived: t.status === "dropped" ? true : undefined,
+      },
+    });
+    await db.from("tasks").update({ synced_at: new Date().toISOString(), sync_error: null }).eq("id", t.id);
+    return true;
+  } catch (e) {
+    await db.from("tasks").update({ sync_error: String(e).slice(0, 500), synced_at: new Date().toISOString() }).eq("id", t.id);
+    return false;
+  }
+}
+
+/**
+ * Right after Nitya closes, reopens or edits a ClickUp task in Haven: send it now instead of
+ * waiting for the 10-minute job. Never throws; the job retries anything that didn't go through.
+ */
+export async function pushTaskNow(taskId: string): Promise<void> {
+  if (!env.clickupToken()) return;
+  try {
+    const { data: t } = await adminClient().from("tasks").select("id, external_id, title, status, priority, due_at, clickup_list_id").eq("id", taskId).maybeSingle();
+    if (!t?.external_id) return;
+    const listId = (t.clickup_list_id as string | null) ?? env.clickupTasksListId();
+    const { statuses } = await cu<{ statuses: { status: string }[] }>(`/list/${listId}`);
+    await pushEdit(t as PushRow, statuses.map((s) => s.status));
+  } catch (e) {
+    console.error("pushTaskNow", taskId, e);
+  }
 }
 
 /** Assigns a task in ClickUp (delegation) and mirrors it locally. */

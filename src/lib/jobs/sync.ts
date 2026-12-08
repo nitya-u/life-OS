@@ -7,6 +7,7 @@ import { syncOutlookCalendar } from "../microsoft/outlook-calendar-sync";
 import { renewOutlookSubscriptions } from "../microsoft/subscriptions";
 import { extractPending } from "../brain/extract";
 import { embedPending } from "../search-index";
+import { settleOwedReplies } from "../life/replies";
 
 export async function logRun<T>(job: string, accountId: string | null, fn: () => Promise<T>): Promise<T | { error: string }> {
   const db = adminClient();
@@ -56,8 +57,10 @@ export async function runSync(opts: { accountIds?: string[]; calendars?: boolean
           ),
         );
   const extraction = await logRun("extract", null, () => extractPending());
+  // After extraction, so a thread it just marked "needs reply" is checked against replies sent elsewhere.
+  const replies = await logRun("replies", null, () => settleOwedReplies());
   const embedded = await logRun("embed", null, () => embedPending());
-  return { mail, calendar, extraction, embedded };
+  return { mail, calendar, extraction, replies, embedded };
 }
 
 /** Once a day: renew push subscriptions (Gmail lapses after 7 days, Outlook after 3 here) and do a full pass. */

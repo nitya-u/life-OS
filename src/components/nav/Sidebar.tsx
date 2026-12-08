@@ -37,7 +37,7 @@ const MAIN = [
   { href: "/week", label: "Week plan", icon: Icon.week },
   { href: "/goals", label: "Goals", icon: Icon.goals },
   { href: "/delegate", label: "Delegate", icon: Icon.delegate },
-  { href: "/inbox", label: "Inbox", icon: Icon.inbox },
+  { href: "/tasks", label: "Tasks", icon: Icon.inbox },
 ];
 const LIFE = [
   { href: "/health", label: "Health", icon: Icon.health },

@@ -1,4 +1,5 @@
 import "server-only";
+import { pushTaskNow } from "@/lib/clickup/sync";
 import type Anthropic from "@anthropic-ai/sdk";
 import { adminClient } from "../supabase/admin";
 import { draftWeekPlan, nextPlanningWeek } from "../life/planner";
@@ -322,12 +323,14 @@ export async function runLifeTool(name: string, input: Input): Promise<string> {
       const task = await findTask(String(input.task));
       if (!task) return "I couldn't find that task.";
       await db.from("tasks").update({ status: "done", completed_at: new Date().toISOString(), closed_by: "chat", closed_reason: (input.note as string | null) ?? null }).eq("id", task.id);
+      await pushTaskNow(task.id);
       return `Done: ${task.title}.`;
     }
     case "not_a_task": {
       const task = await findTask(String(input.task));
       if (!task) return "I couldn't find that task.";
       await db.from("tasks").update({ status: "dropped", closed_by: "chat", closed_reason: "Not a task" }).eq("id", task.id);
+      await pushTaskNow(task.id);
       if (input.lesson) await db.from("martha_notes").insert({ kind: "preference", body: String(input.lesson), example: task.title, source: "taught", confidence: 0.9 });
       return input.lesson ? `Dropped "${task.title}" and I'll remember: ${input.lesson}` : `Dropped "${task.title}".`;
     }
@@ -335,6 +338,7 @@ export async function runLifeTool(name: string, input: Input): Promise<string> {
       const task = await findTask(String(input.task));
       if (!task) return "I couldn't find that task.";
       await db.from("tasks").update({ status: "todo", completed_at: null, closed_by: null, closed_reason: null }).eq("id", task.id);
+      await pushTaskNow(task.id);
       if (input.lesson) await db.from("martha_notes").insert({ kind: "preference", body: String(input.lesson), example: task.title, source: "taught", confidence: 0.9 });
       return `Reopened "${task.title}".`;
     }

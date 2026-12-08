@@ -8,6 +8,8 @@ import { triageTasks, writeBrief } from "@/lib/life/triage";
 import { pushPlanToCalendar } from "@/lib/life/calendar-push";
 import { isLane } from "@/lib/life/lanes";
 import { delegateTaskTo, dismissTask, type DismissKind } from "@/lib/life/delegate";
+import { after } from "next/server";
+import { pushTaskNow } from "@/lib/clickup/sync";
 
 async function db() {
   if (!(await currentOwner())) throw new Error("Not signed in");
@@ -132,11 +134,13 @@ export async function delegateTo(taskId: string, form: FormData) {
 export async function clearTask(taskId: string, kind: DismissKind, form: FormData) {
   await db();
   await dismissTask(taskId, kind, str(form, "why"));
-  done("/delegate", "/inbox", "/today");
+  after(() => pushTaskNow(taskId));
+  done("/delegate", "/tasks", "/today");
 }
 
 export async function takeBack(taskId: string) {
   await (await db()).from("tasks").update({ owner: "me", status: "todo", assignee_id: null }).eq("id", taskId);
+  after(() => pushTaskNow(taskId));
   done("/delegate");
 }
 

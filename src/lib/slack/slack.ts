@@ -138,6 +138,24 @@ export async function captureSlackMessage(teamId: string, ev: SlackMessageEvent)
   const mentionsMe = ev.text.includes(`<@${team.userId}>`);
   const fromMe = ev.user === team.userId;
 
+  // Nitya speaking in a channel or DM answers whatever was asked of him there before this message,
+  // even when he answers outside the thread (those messages aren't stored, so settle here).
+  if (fromMe) {
+    const at = Number(ev.ts) * 1000;
+    let q = db
+      .from("threads")
+      .update({ status: "waiting", reply_settled_at: new Date().toISOString(), reply_settled_reason: "You answered in Slack" })
+      .eq("source", "slack")
+      .eq("account_id", team.accountId)
+      .eq("status", "needs_reply")
+      .lt("last_message_at", new Date(at).toISOString());
+    // A thread reply answers that thread; a DM answers the DM; a top-level channel post answers
+    // asks in that channel from the last day only (busy channels have unrelated asks).
+    if (ev.thread_ts && !isDm) q = q.eq("external_id", externalId);
+    else q = q.like("external_id", `${ev.channel}:%`).gt("last_message_at", new Date(at - (isDm ? 7 : 1) * 86_400_000).toISOString());
+    await q;
+  }
+
   const { data: existing } = await db.from("threads").select("id, business_id, participants").eq("source", "slack").eq("account_id", team.accountId).eq("external_id", externalId).maybeSingle();
   if (!isDm && !mentionsMe && !existing) return false;
 
