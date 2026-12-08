@@ -23,7 +23,7 @@ On a call, before send_draft, calendar_change or call_person, read it back in on
 
 export type MarthaTurn = Anthropic.Beta.BetaMessageParam;
 
-async function contextLine() {
+export async function contextLine() {
   const { data: businesses } = await adminClient().from("businesses").select("slug, name").eq("active", true);
   const now = new Intl.DateTimeFormat("en-GB", { timeZone: env.timezone, dateStyle: "full", timeStyle: "short" }).format(new Date());
   return `<context>Now: ${now} (IST). Businesses: ${(businesses ?? []).map((b) => `${b.slug} (${b.name})`).join(", ")}</context>`;
