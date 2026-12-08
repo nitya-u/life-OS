@@ -2,7 +2,11 @@ import { safeEqual } from "@/lib/connectors/store";
 import { runMartha, type MarthaTurn } from "@/lib/brain/martha";
 import { passphraseState, phoneLines, toMarthaHistory, voiceCallerAllowed, type OaiMessage } from "@/lib/voice/history";
 import { activeRelay, runRelay } from "@/lib/voice/relay";
-import { getState, setState } from "@/lib/connectors/store";
+import { firstDelivery, getState, setState } from "@/lib/connectors/store";
+import { after } from "next/server";
+import { createHash } from "node:crypto";
+import { HANDOFF, pacedTurn, pickFiller } from "@/lib/voice/pace";
+import { notifyNitya } from "@/lib/notify";
 
 export const maxDuration = 120;
 
@@ -67,7 +71,39 @@ export async function POST(req: Request, ctx: { params: Promise<{ path: string[]
     }
     return runMartha(withSilence(history), { via: "voice", onText });
   };
-  return answer(body, () => run(), run);
+  if (!allowed || !body.stream) return answer(body, () => run(), run);
+  // The call service re-sends a turn it thinks timed out. Run each turn once: a repeat
+  // gets a short holding line instead of Martha doing the same work (and tasks) again.
+  const turnKey = createHash("sha256").update(JSON.stringify(messages.filter((m) => m.role !== "system"))).digest("hex").slice(0, 32);
+  if (!(await firstDelivery("voice-turn", turnKey).catch(() => true))) {
+    return answer(body, async () => "", async (onText) => (onText("Still on it. I'll message you as soon as it's done."), ""));
+  }
+  // Registered now, inside the request, so a job handed off mid-call keeps running after the turn ends.
+  let release: () => void = () => {};
+  const background = new Promise<void>((r) => (release = r));
+  after(() => background);
+  return answer(
+    body,
+    () => run().finally(release),
+    (onText) =>
+      pacedTurn(run, onText, {
+        fillerMs: 1200,
+        handoffMs: 7000,
+        quietMs: 1500,
+        maxMs: 12000,
+        filler: pickFiller,
+        handoff: HANDOFF,
+        onLate: (finished) => {
+          finished
+            .then((text) => notifyNitya({ title: "Martha, from your call", body: text.trim() || "Done.", url: "/martha", tag: "voice-late" }))
+            .catch((e) => notifyNitya({ title: "Martha, from your call", body: `I couldn't finish that one (${String((e as Error).message ?? e).slice(0, 120)}). Could you send it by text?`, tag: "voice-late" }))
+            .finally(release);
+        },
+      }).then((r) => {
+        if (r === "done") release();
+        return "";
+      }, (e) => (release(), Promise.reject(e))),
+  );
 }
 
 function withSilence(history: MarthaTurn[]) {
