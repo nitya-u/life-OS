@@ -15,10 +15,8 @@ struct MarthaSeed: Identifiable, Equatable {
 /// Our own tab bar, so six slots fit without iOS folding them into "More".
 struct MainTabs: View {
     @EnvironmentObject var model: AppModel
-    @Environment(\.horizontalSizeClass) private var sizeClass
-    /// Unfolded (or any wide screen): tabs run down the right edge, in reach of the thumb. Folded: along the bottom.
-    @State private var width: CGFloat = 0
-    private var rail: Bool { sizeClass == .regular || width >= 600 }
+    /// Nitya (9 Dec): on his iPhone Duo the tabs belong down the right edge, folded and unfolded, as in the first build.
+    private let rail = true
 
     var body: some View {
         TabView(selection: $model.tab) {
@@ -40,7 +38,6 @@ struct MainTabs: View {
         }
         .safeAreaInset(edge: .bottom, spacing: 0) { if !rail { TabBar(vertical: false) } }
         .safeAreaInset(edge: .trailing, spacing: 0) { if rail { TabBar(vertical: true) } }
-        .background { GeometryReader { g in Color.clear.onAppear { width = g.size.width }.onChange(of: g.size.width) { _, w in width = w } } }
         .sheet(item: $model.martha) { seed in
             MarthaView(seed: seed)
                 .presentationDetents([.medium, .large])
