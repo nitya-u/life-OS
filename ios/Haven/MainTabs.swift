@@ -11,14 +11,46 @@ struct MarthaSeed: Identifiable, Equatable {
     var taskTitle: String?
 }
 
-/// The native shell (Nitya, 9 Dec): Dashboard, Work, Health, the Haven button for Martha, Money, Life.
-/// Our own tab bar, so six slots fit without iOS folding them into "More".
+/// The native shell (Nitya, 9 Dec): Dashboard, Work, Health, Martha, Money, Life.
+/// Our own buttons, so six fit without iOS folding them into "More".
 struct MainTabs: View {
     @EnvironmentObject var model: AppModel
-    /// Nitya (9 Dec): on his iPhone Duo the tabs belong down the right edge, folded and unfolded, as in the first build.
-    private let rail = true
 
     var body: some View {
+        // On the iPhone Duo, iOS keeps a strip down the right edge (clock, Wi-Fi) and puts an app's
+        // side buttons in it, as the Claude app does (Nitya, 10 Dec). When that strip is there, our
+        // buttons float inside it and the page keeps its full width. Otherwise they get a rail of their own.
+        GeometryReader { geo in
+            let strip = geo.safeAreaInsets.trailing
+            tabs
+                .safeAreaInset(edge: .trailing, spacing: 0) {
+                    if strip < 40 { TabBar(floating: false) }
+                }
+                .overlay(alignment: .trailing) {
+                    if strip >= 40 {
+                        TabBar(floating: true)
+                            .frame(width: strip)
+                            .offset(x: strip)
+                    }
+                }
+        }
+        .sheet(item: $model.martha) { seed in
+            MarthaView(seed: seed)
+                .presentationDetents([.medium, .large])
+                .presentationDragIndicator(.visible)
+        }
+        .sheet(item: $model.page) { page in
+            NavigationStack {
+                WebTab(path: page.path, reload: page.id)
+                    .toolbar {
+                        ToolbarItem(placement: .topBarTrailing) { Button("Done") { model.page = nil } }
+                    }
+                    .navigationBarTitleDisplayMode(.inline)
+            }
+        }
+    }
+
+    private var tabs: some View {
         TabView(selection: $model.tab) {
             WebTab(path: model.webPaths[.dashboard] ?? "/", reload: model.webReload[.dashboard], wide: true)
                 .toolbar(.hidden, for: .tabBar)
@@ -36,114 +68,72 @@ struct MainTabs: View {
                 .toolbar(.hidden, for: .tabBar)
                 .tag(AppTab.life)
         }
-        .safeAreaInset(edge: .bottom, spacing: 0) { if !rail { TabBar(vertical: false) } }
-        .safeAreaInset(edge: .trailing, spacing: 0) { if rail { TabBar(vertical: true) } }
-        .sheet(item: $model.martha) { seed in
-            MarthaView(seed: seed)
-                .presentationDetents([.medium, .large])
-                .presentationDragIndicator(.visible)
-        }
-        .sheet(item: $model.page) { page in
-            NavigationStack {
-                WebTab(path: page.path, reload: page.id)
-                    .toolbar {
-                        ToolbarItem(placement: .topBarTrailing) { Button("Done") { model.page = nil } }
-                    }
-                    .navigationBarTitleDisplayMode(.inline)
-            }
-        }
     }
 }
 
+/// Six equal buttons down the right edge. `floating`: icon-only capsule inside the Duo's side strip,
+/// like the Claude app. Otherwise a labelled rail beside the page.
 private struct TabBar: View {
     @EnvironmentObject var model: AppModel
-    let vertical: Bool
+    let floating: Bool
 
     var body: some View {
-        if vertical {
-            VStack(spacing: 6) {
-                Spacer(minLength: 0)
-                item(.dashboard, "Dashboard", "square.grid.2x2")
-                item(.work, "Work", "checklist")
-                item(.health, "Health", "heart")
-                marthaItem
-                item(.money, "Money", "indianrupeesign.circle")
-                item(.life, "Life", "house")
-                Spacer(minLength: 0)
+        let stack = VStack(spacing: floating ? 4 : 6) {
+            item(.dashboard, "Dashboard") { Image(systemName: "square.grid.2x2") }
+            item(.work, "Work") { Image(systemName: "checklist") }
+            item(.health, "Health") { Image(systemName: "heart") }
+            item(nil, "Martha") {
+                Image("TabLogo").renderingMode(.template).resizable().scaledToFit().frame(width: 20, height: 20)
             }
-            .frame(width: 76)
-            .padding(.vertical, 8)
-            .background(.bar)
-            .overlay(alignment: .leading) { Divider() }
+            item(.money, "Money") { Image(systemName: "indianrupeesign.circle") }
+            item(.life, "Life") { Image(systemName: "house") }
+        }
+        if floating {
+            stack
+                .padding(.vertical, 6)
+                .padding(.horizontal, 4)
+                .background(.regularMaterial, in: Capsule())
+                .overlay(Capsule().strokeBorder(Color.primary.opacity(0.08)))
+                .shadow(color: .black.opacity(0.25), radius: 8, y: 2)
+                .frame(maxHeight: .infinity)
         } else {
-            HStack(alignment: .bottom, spacing: 0) {
-                item(.dashboard, "Dashboard", "square.grid.2x2")
-                item(.work, "Work", "checklist")
-                item(.health, "Health", "heart")
-                martha.offset(y: -10).frame(maxWidth: .infinity)
-                item(.money, "Money", "indianrupeesign.circle")
-                item(.life, "Life", "house")
-            }
-            .padding(.top, 6)
-            .padding(.horizontal, 4)
-            .background(.bar)
-            .overlay(alignment: .top) { Divider() }
+            VStack { Spacer(minLength: 0); stack; Spacer(minLength: 0) }
+                .frame(width: 76)
+                .padding(.vertical, 8)
+                .background(.bar)
+                .overlay(alignment: .leading) { Divider() }
         }
     }
 
-    /// In the side rail Martha is a plain item, the same size as the others (Nitya, 10 Dec).
-    private var marthaItem: some View {
-        Button { model.openMartha() } label: {
-            VStack(spacing: 3) {
-                Image("TabLogo")
-                    .renderingMode(.template)
-                    .resizable()
-                    .scaledToFit()
-                    .frame(width: 20, height: 20)
-                Text("Martha").font(.system(size: 10)).lineLimit(1)
-            }
-            .foregroundStyle(Color.secondary)
-            .frame(maxWidth: 68)
-            .padding(.vertical, 8)
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .accessibilityLabel("Ask Martha")
-    }
-
-    private var martha: some View {
-        Button { model.openMartha() } label: {
-            Image("TabLogo")
-                .renderingMode(.template)
-                .resizable()
-                .scaledToFit()
-                .frame(width: 24, height: 24)
-                .foregroundStyle(Color(.systemBackground))
-                .frame(width: 54, height: 54)
-                .background(Color.primary, in: Circle())
-                .shadow(color: .black.opacity(0.25), radius: 6, y: 2)
-        }
-        .accessibilityLabel("Ask Martha")
-    }
-
-    private func item(_ tab: AppTab, _ title: String, _ icon: String) -> some View {
-        let on = model.tab == tab
+    /// `tab == nil` is Martha: she opens over the page you're on instead of being a page.
+    private func item<Icon: View>(_ tab: AppTab?, _ title: String, @ViewBuilder icon: () -> Icon) -> some View {
+        let on = tab != nil && model.tab == tab
         return Button {
+            guard let tab else { model.openMartha(); return }
             if on, tab != .work { model.webPaths[tab] = nil; model.webReload[tab] = UUID() } // tap again: back to the top page
             model.tab = tab
         } label: {
-            VStack(spacing: 3) {
-                Image(systemName: icon).font(.system(size: 20, weight: on ? .semibold : .regular))
-                Text(title).font(.system(size: 10, weight: on ? .semibold : .regular)).lineLimit(1).minimumScaleFactor(0.8)
+            Group {
+                if floating {
+                    icon()
+                        .font(.system(size: 19, weight: on ? .semibold : .regular))
+                        .frame(width: 44, height: 44)
+                        .background(on ? Color.primary.opacity(0.14) : .clear, in: Circle())
+                } else {
+                    VStack(spacing: 3) {
+                        icon().font(.system(size: 20, weight: on ? .semibold : .regular)).frame(height: 22)
+                        Text(title).font(.system(size: 10, weight: on ? .semibold : .regular)).lineLimit(1).minimumScaleFactor(0.8)
+                    }
+                    .frame(maxWidth: 68)
+                    .padding(.vertical, 8)
+                    .background(on ? Color.accentColor.opacity(0.12) : .clear, in: RoundedRectangle(cornerRadius: 12))
+                }
             }
-            .foregroundStyle(on ? Color.accentColor : Color.secondary)
-            .frame(maxWidth: vertical ? 68 : .infinity)
-            .padding(.vertical, vertical ? 8 : 0)
-            .padding(.bottom, vertical ? 0 : 2)
-            .background(on && vertical ? Color.accentColor.opacity(0.12) : .clear, in: RoundedRectangle(cornerRadius: 12))
+            .foregroundStyle(on ? (floating ? Color.primary : Color.accentColor) : Color.secondary)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .accessibilityLabel(tab == nil ? "Ask Martha" : title)
         .accessibilityAddTraits(on ? .isSelected : [])
     }
 }
