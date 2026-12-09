@@ -1,24 +1,24 @@
-import Link from "next/link";
 import { Icon } from "@/components/ui/icons";
+import { Logo } from "@/components/Logo";
 import { TabLink } from "./NavLink";
 import { OpenMartha } from "@/components/martha/OpenMartha";
 
-/** Phone navigation: highlights, today, quick capture, Martha, and everything else. */
+/**
+ * Phone navigation (Nitya, 9 Dec): only what he needs on the move. Tasks, Health, Money and Life,
+ * with the Haven mark in the middle opening Martha, so anything else is one message away.
+ */
 export function MobileTabs() {
   return (
     <nav className="fixed inset-x-0 bottom-0 z-30 grid grid-cols-5 border-t border-line bg-bg/95 pb-[env(safe-area-inset-bottom)] pl-[env(safe-area-inset-left)] pr-[env(safe-area-inset-right)] backdrop-blur lg:hidden" aria-label="Tabs">
-      <TabLink href="/" label="Home" icon={<Icon.home size={20} />} />
-      <TabLink href="/today" label="Today" icon={<Icon.today size={20} />} />
-      <Link href="/capture" aria-label="Quick add" className="grid place-items-center">
-        <span className="-mt-3 grid h-11 w-11 place-items-center rounded-full bg-ink text-bg shadow-lg">
-          <Icon.plus size={22} />
+      <TabLink href="/tasks" label="Tasks" icon={<Icon.check size={20} />} />
+      <TabLink href="/health" label="Health" icon={<Icon.heart size={20} />} />
+      <OpenMartha className="grid place-items-center" aria-label="Ask Martha">
+        <span className="-mt-4 grid h-14 w-14 place-items-center rounded-full border border-line bg-ink text-bg shadow-lg">
+          <Logo size={26} />
         </span>
-      </Link>
-      <OpenMartha className="flex flex-col items-center gap-0.5 py-1.5 text-[10.5px] text-faint">
-        <Icon.mic size={20} />
-        Martha
       </OpenMartha>
-      <TabLink href="/more" label="More" icon={<Icon.more size={20} />} />
+      <TabLink href="/money" label="Money" icon={<Icon.money size={20} />} />
+      <TabLink href="/life" label="Life" icon={<Icon.home2 size={20} />} />
     </nav>
   );
 }

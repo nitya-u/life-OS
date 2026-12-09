@@ -7,9 +7,9 @@ export function openMartha(detail: MarthaOpen = {}) {
 }
 
 /** Any button that opens Martha, optionally with a starting message. */
-export function OpenMartha({ children, className, prompt, send, mode }: MarthaOpen & { children: React.ReactNode; className?: string }) {
+export function OpenMartha({ children, className, prompt, send, mode, "aria-label": label }: MarthaOpen & { children: React.ReactNode; className?: string; "aria-label"?: string }) {
   return (
-    <button type="button" className={className} onClick={() => openMartha({ prompt, send, mode })}>
+    <button type="button" className={className} aria-label={label} onClick={() => openMartha({ prompt, send, mode })}>
       {children}
     </button>
   );

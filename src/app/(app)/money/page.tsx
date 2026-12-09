@@ -1,5 +1,6 @@
 import { Suspense } from "react";
 import { Loading } from "@/components/Loading";
+import { AskBar } from "@/components/martha/AskBar";
 import { PageHeader, Section, Empty } from "@/components/ui/Page";
 import { Bar } from "@/components/ui/Ring";
 import { Submit } from "@/components/ui/Submit";
@@ -8,12 +9,11 @@ import { db, moneyMonth, myOpenTasks } from "@/lib/life/data";
 import { money, dayLabel, ymdIST } from "@/lib/life/format";
 import { fmtDay } from "@/lib/time";
 import Link from "next/link";
-import { addInvestment, addMoneyGoal, addRecurring, captureExpense, removeRecurring } from "../life-actions";
+import { addInvestment, addMoneyGoal, addRecurring, removeRecurring } from "../life-actions";
 import { payFixed, receiveIncome, removeIncome, unpayFixed } from "./actions";
 
 const OWNER = { nitya: "You", partner: "Aishu", joint: "Joint" } as Record<string, string>;
 const KIND: Record<string, string> = { income: "New income", transfer: "Between our accounts", reimbursement: "Repaid by a business", refund: "Refund", interest: "Interest", other: "Other" };
-const CATEGORIES = ["Groceries", "Eating out", "Home", "Kids", "Health", "Travel", "Shopping", "Bills", "Transport", "Gifts", "Other"];
 
 async function MoneyContent() {
   const d = await db();
@@ -69,25 +69,10 @@ async function MoneyContent() {
       </Link>
 
       <div className="grid gap-4 lg:grid-cols-3">
+        {/* Logging is a message to Martha (Nitya, 9 Dec): she picks the category and account; undo in chat. */}
         <Section title="Log an expense">
-          <form action={captureExpense} className="grid grid-cols-2 gap-2">
-            <input name="amount" inputMode="decimal" required placeholder="Amount (₹)" className="field col-span-2" aria-label="Amount" />
-            <input name="merchant" placeholder="Where" className="field" aria-label="Where" />
-            <select name="category" className="field" aria-label="Category">
-              {CATEGORIES.map((c) => (
-                <option key={c}>{c}</option>
-              ))}
-            </select>
-            <select name="paid_by" className="field" aria-label="Paid by">
-              <option value="nitya">Paid by you</option>
-              <option value="partner">Paid by Aishu</option>
-              <option value="joint">Joint</option>
-            </select>
-            {accountSelect("account")}
-            <div className="col-span-2">
-              <Submit>Log</Submit>
-            </div>
-          </form>
+          <AskBar lead="Log this expense (pick the category and which account paid; ask only if it's unclear):" placeholder="e.g. 1,240 dinner at Bastian, joint card" />
+          <p className="mt-2 text-[11px] text-muted">Say it or type it. Martha picks the category and the account; tell her if she got it wrong.</p>
         </Section>
 
         <Section title="Where it went this month">

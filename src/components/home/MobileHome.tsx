@@ -156,7 +156,7 @@ export function MobileHome({
         <section className="card p-3.5">
           <div className="mb-1.5 flex items-center justify-between">
             <h2 className="label">Up next</h2>
-            <Link href="/week" className="text-xs text-muted">
+            <Link href="/tasks?cal=week" className="text-xs text-muted">
               Week →
             </Link>
           </div>
@@ -182,7 +182,7 @@ export function MobileHome({
         <section className="card p-3.5">
           <div className="mb-1.5 flex items-center justify-between">
             <h2 className="label">Waiting on you · {waiting.length}</h2>
-            <Link href="/today" className="text-xs text-muted">
+            <Link href="/tasks" className="text-xs text-muted">
               All →
             </Link>
           </div>
