@@ -10,6 +10,8 @@ export const env = {
   supabasePublishableKey: () => required("NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY"),
   supabaseSecretKey: () => required("SUPABASE_SECRET_KEY"),
   ownerEmail: () => required("OWNER_EMAIL").trim().toLowerCase(),
+  /** Silent Haiku first pass on email (audit item 2). On unless EMAIL_PRESCREEN_SHADOW=off. */
+  prescreenShadow: () => process.env.EMAIL_PRESCREEN_SHADOW !== "off",
   /**
    * Everyday model for Martha's chat and background jobs (Nitya, 9 Dec: Sonnet by default).
    * Note: Vercel has CLAUDE_MODEL=claude-opus-5-5 from day one; it now only sets the deep model.

@@ -5,6 +5,7 @@ const LABELS: Record<string, string> = {
   voice: "Voice",
   "partner-chat": "Aishu's chat",
   "email-reading": "Reading email for tasks",
+  "email-prescreen": "Email first pass (silent trial)",
   triage: "Sorting tasks",
   "task-closing": "Closing finished tasks",
   "morning-brief": "Morning brief",

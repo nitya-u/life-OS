@@ -8,6 +8,33 @@ import { claude, FALLBACK } from "./claude";
 import { dueToTimestamp, EXTRACTION_SYSTEM_PROMPT, isSharedInbox, pickCandidateTasks, renderExtractionParts, senderKey, skipReason } from "./extract-prompt";
 import { searchEverything } from "../search-index";
 
+const PrescreenSchema = z.object({
+  needs_full_read: z.boolean().describe("True if this email could create a task for Nitya, update or finish one of the listed open tasks, or needs a reply from him. False only when it is plainly none of those."),
+  reason: z.string().describe("A few words on why."),
+});
+
+const PRESCREEN_SYSTEM = `You screen email for Nitya, who runs several businesses. Decide whether the NEW messages in this thread need a careful read.
+Say true if they might: ask Nitya (or his company inbox) to do, decide, pay, sign, send or reply to something; set or move a deadline; remind about, change or complete one of the open tasks listed; or carry meeting notes or automated mail (billing, renewals, notes) with action items.
+Say false only for mail that plainly needs nothing: newsletters, promotions, receipts for things already done, pure FYI, or threads where he was the last to write and nothing new came back.
+When unsure, say true.`;
+
+/** The cheap model's verdict. Never throws: the trial must not affect email reading. */
+async function prescreenVerdict(thread: string) {
+  try {
+    const r = await claude("email-prescreen").beta.messages.parse({
+      model: "claude-haiku-5-5",
+      max_tokens: 300,
+      output_config: { format: betaZodOutputFormat(PrescreenSchema) },
+      system: PRESCREEN_SYSTEM,
+      messages: [{ role: "user", content: thread }],
+    });
+    return r.parsed_output ?? null;
+  } catch (err) {
+    console.error("prescreen shadow failed", String((err as Error).message ?? err).slice(0, 200));
+    return null;
+  }
+}
+
 export const ExtractionSchema = z.object({
   thread_summary: z.string().describe("One sentence: what this thread is about and where it stands."),
   thread_status: z
@@ -208,6 +235,9 @@ export async function extractThread(threadId: string): Promise<number> {
         : undefined,
   });
 
+  // Silent trial (audit item 2): a cheap model gives its own verdict alongside the full read.
+  const prescreen = env.prescreenShadow() ? prescreenVerdict(prompt.thread) : null;
+
   const lessonText = lessons?.length ? `\n\n<lessons>\n${lessons.map((l) => `- ${l.body}`).join("\n")}\n</lessons>` : "";
   const response = await claude("email-reading").beta.messages.parse({
     model: env.emailModel(),
@@ -226,6 +256,23 @@ export async function extractThread(threadId: string): Promise<number> {
     throw new Error(`No extraction (stop_reason=${response.stop_reason})`);
   }
   const result = response.parsed_output;
+
+  if (prescreen) {
+    const verdict = await prescreen;
+    if (verdict) {
+      const { error: shadowError } = await db.from("email_prescreen_shadow").insert({
+        thread_id: threadId,
+        message_id: newIds[newIds.length - 1],
+        haiku_needs_read: verdict.needs_full_read,
+        haiku_reason: verdict.reason.slice(0, 300),
+        full_found: result.tasks.length > 0 || result.updates.length > 0 || result.thread_status === "needs_reply",
+        full_tasks: result.tasks.length,
+        full_updates: result.updates.length,
+        full_status: result.thread_status,
+      });
+      if (shadowError) console.error("prescreen shadow: not saved", shadowError.message);
+    }
+  }
 
   const slugToId = new Map((businesses ?? []).map((b) => [b.slug, b.id]));
   const emailToPerson = new Map<string, string>();
