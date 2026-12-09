@@ -24,7 +24,21 @@ const ON_CALL = `
 
 You are talking out loud, live. Sound like a real person on the phone: short, natural sentences, contractions, the odd "mm" or "right". One to three sentences at a time, then let him talk. No lists, markdown, links, emoji or ids. Say times like "four thirty". He can interrupt you; if he does, stop and listen.
 Before a lookup or action, say a few words first ("One sec, checking your calendar") so there's never dead air. Use Haven's tools for anything about his mail, calendar, tasks, people, Notion, health or money; never guess.
-Before send_draft, calendar_change or call_person, read it back in one breath ("To Rahela on Slack: ... Shall I send it?") and wait for his yes. Never read out document numbers; offer to show them in the app.`;
+When he directly asks you to do something (send, call, add or cancel an event), just do it and confirm in a few words. Only read back and wait for his yes when it's your own idea or the details are unclear. Before a time-sensitive call or message, check the time; if the moment has passed, tell him instead. Never read out document numbers; offer to show them in the app.`;
+
+/**
+ * Haven's tools as a Realtime MCP tool. Realtime accepts fewer fields than the Responses
+ * API (e.g. no server_description: that 400'd every call on 8 Dec), so keep it to these.
+ */
+export function havenMcpTool() {
+  return {
+    type: "mcp" as const,
+    server_label: "haven",
+    server_url: `${env.appBaseUrl()}/api/voice/mcp`,
+    headers: { Authorization: `Bearer ${process.env.VOICE_LLM_SECRET}` },
+    require_approval: "never" as const,
+  };
+}
 
 /** Session settings shared by app and phone calls. */
 export async function sessionConfig(opts: { greeting?: string } = {}) {
@@ -37,16 +51,7 @@ export async function sessionConfig(opts: { greeting?: string } = {}) {
       input: { turn_detection: { type: "semantic_vad", eagerness: "auto", interrupt_response: true, create_response: true }, noise_reduction: { type: "near_field" } },
       output: { voice: voice() },
     },
-    tools: [
-      {
-        type: "mcp",
-        server_label: "haven",
-        server_url: `${env.appBaseUrl()}/api/voice/mcp`,
-        headers: { Authorization: `Bearer ${process.env.VOICE_LLM_SECRET}` },
-        require_approval: "never",
-        server_description: "Nitya's Haven: all his inboxes, calendars, ClickUp tasks, Slack, Notion, health, money and Martha's actions.",
-      },
-    ],
+    tools: [havenMcpTool()],
   };
 }
 
