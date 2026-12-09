@@ -74,7 +74,7 @@ export async function readStatement(db: SupabaseClient, importId: string) {
       ? { type: "document" as const, source: { type: "base64" as const, media_type: "application/pdf" as const, data: bytes.toString("base64") } }
       : { type: "text" as const, text: `<statement file="${imp.file_name ?? "statement"}">\n${bytes.toString("utf8").slice(0, 400_000)}\n</statement>` };
     const res = await claude("statement-audit").beta.messages.parse({
-      model: env.claudeModel(),
+      model: env.deepModel(),
       max_tokens: 32000,
       ...FALLBACK,
       output_config: { effort: "medium", format: betaZodOutputFormat(Parsed) },

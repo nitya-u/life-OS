@@ -5,7 +5,7 @@ import { adminClient } from "../supabase/admin";
 import { indexItem } from "../search-index";
 import { env } from "../env";
 import { claude, FALLBACK } from "./claude";
-import { dueToTimestamp, EXTRACTION_SYSTEM_PROMPT, isSharedInbox, renderThreadForExtraction } from "./extract-prompt";
+import { dueToTimestamp, EXTRACTION_SYSTEM_PROMPT, isSharedInbox, renderExtractionParts, skipReason } from "./extract-prompt";
 
 export const ExtractionSchema = z.object({
   thread_summary: z.string().describe("One sentence: what this thread is about and where it stands."),
@@ -121,7 +121,7 @@ export async function extractThread(threadId: string): Promise<number> {
   const [{ data: thread }, { data: messages }, { data: businesses }, { data: people }, { data: openTasks }, { data: lessons }] =
     await Promise.all([
       db.from("threads").select("id, subject, source, business_id, account_id, connected_accounts(external_account_id, business_id, mailbox_type)").eq("id", threadId).single(),
-      db.from("messages").select("id, direction, from_name, from_email, to_emails, cc_emails, sent_at, body_text, extraction_status").eq("thread_id", threadId).order("sent_at", { ascending: true }),
+      db.from("messages").select("id, direction, from_name, from_email, to_emails, cc_emails, sent_at, body_text, labels, extraction_status").eq("thread_id", threadId).order("sent_at", { ascending: true }),
       db.from("businesses").select("id, slug, name, description, domains").eq("active", true),
       db.from("people").select("id, name, emails, role, strengths, can_delegate_to, businesses(slug)").eq("can_delegate_to", true),
       // Every open task, not just this thread's: reminders often arrive as a fresh email.
@@ -129,7 +129,9 @@ export async function extractThread(threadId: string): Promise<number> {
         .from("tasks")
         .select("id, title, status, due_at, source_thread_id, related_thread_ids, details, priority")
         .not("status", "in", "(done,dropped)")
-        .order("updated_at", { ascending: false })
+        // Newest first by creation (not update), so the list, and its prompt cache, stays the same
+        // while one sync run appends notes to tasks.
+        .order("created_at", { ascending: false })
         .limit(OPEN_TASK_LIMIT),
       // What Nitya has taught Martha about what is and isn't a task.
       db.from("martha_notes").select("body").eq("active", true).in("kind", ["preference", "habit", "pattern", "meaning"]).order("created_at", { ascending: false }).limit(40),
@@ -149,8 +151,16 @@ export async function extractThread(threadId: string): Promise<number> {
     return 0;
   }
 
+  const hasOpenTask = (openTasks ?? []).some((t) => t.source_thread_id === threadId || (t.related_thread_ids as string[]).includes(threadId));
+  const skip = skipReason(fresh, { ccOnly, hasOpenTask });
+  if (skip) {
+    await db.from("messages").update({ extraction_status: "skipped", extracted_at: new Date().toISOString() }).in("id", newIds);
+    await db.from("threads").update({ status: "fyi" }).eq("id", threadId).eq("status", "needs_reply");
+    return 0;
+  }
+
   const account = thread.connected_accounts as unknown as { external_account_id: string; mailbox_type: string | null } | null;
-  const userContent = renderThreadForExtraction({
+  const prompt = renderExtractionParts({
     now: new Date(),
     timezone: env.timezone,
     accountEmail: account?.external_account_id ?? "unknown",
@@ -176,14 +186,20 @@ export async function extractThread(threadId: string): Promise<number> {
     })),
   });
 
+  const lessonText = lessons?.length ? `\n\n<lessons>\n${lessons.map((l) => `- ${l.body}`).join("\n")}\n</lessons>` : "";
   const response = await claude("email-reading").beta.messages.parse({
-    model: env.claudeModel(),
+    model: env.emailModel(),
     max_tokens: 16000,
     ...FALLBACK,
     // Medium effort: matching a reminder to the right existing task needs some judgment.
     output_config: { effort: "medium", format: betaZodOutputFormat(ExtractionSchema) },
-    system: EXTRACTION_SYSTEM_PROMPT,
-    messages: [{ role: "user", content: lessons?.length ? `<lessons>\n${lessons.map((l) => `- ${l.body}`).join("\n")}\n</lessons>\n\n${userContent}` : userContent }],
+    // About 90% of each call is the same for every thread in a sync run (rules, lessons, team, open
+    // tasks), so it sits behind two cache points; only the thread itself is new each time.
+    system: [
+      { type: "text", text: EXTRACTION_SYSTEM_PROMPT + lessonText, cache_control: { type: "ephemeral" } },
+      { type: "text", text: prompt.shared, cache_control: { type: "ephemeral" } },
+    ],
+    messages: [{ role: "user", content: prompt.thread }],
   });
 
   if (response.stop_reason === "refusal" || !response.parsed_output) {

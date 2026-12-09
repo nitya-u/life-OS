@@ -5,7 +5,7 @@ import { Icon } from "@/components/ui/icons";
 import type { MarthaOpen } from "./OpenMartha";
 import { callMartha } from "./CallDock";
 
-type Turn = { role: "user" | "assistant"; text: string };
+type Turn = { role: "user" | "assistant"; text: string; deep?: boolean };
 type Mode = NonNullable<MarthaOpen["mode"]>;
 
 // Minimal typing for the browser speech API (not in TypeScript's DOM lib).
@@ -21,6 +21,7 @@ type Recognition = {
 };
 
 const STORE = "haven-martha-turns";
+const DEEP_STORE = "haven-martha-deep";
 const SUGGESTIONS = [
   "What's waiting on me?",
   "Plan my week",
@@ -39,6 +40,9 @@ export function MarthaPanel({ endpoint = "/api/chat", name = "Martha", suggestio
   const [text, setText] = useState("");
   const [busy, setBusy] = useState(false);
   const [mode, setMode] = useState<Mode>("chat");
+  // Sonnet by default; Opus for strategic conversations. Remembered for this conversation only.
+  const [deep, setDeep] = useState(false);
+  const canGoDeep = endpoint === "/api/chat";
   const [listening, setListening] = useState(false);
   const recRef = useRef<Recognition | null>(null);
   const listRef = useRef<HTMLDivElement>(null);
@@ -51,6 +55,7 @@ export function MarthaPanel({ endpoint = "/api/chat", name = "Martha", suggestio
       const saved = sessionStorage.getItem(STORE + endpoint);
       // eslint-disable-next-line react-hooks/set-state-in-effect -- restore this tab's conversation once on mount
       if (saved) setTurns(JSON.parse(saved) as Turn[]);
+      if (sessionStorage.getItem(DEEP_STORE + endpoint) === "1") setDeep(true);
     } catch {}
     if ("serviceWorker" in navigator) navigator.serviceWorker.register("/sw.js", { scope: "/", updateViaCache: "none" }).catch(() => {});
   }, [endpoint]);
@@ -61,6 +66,12 @@ export function MarthaPanel({ endpoint = "/api/chat", name = "Martha", suggestio
     } catch {}
     listRef.current?.scrollTo({ top: listRef.current.scrollHeight, behavior: "smooth" });
   }, [turns, endpoint]);
+
+  useEffect(() => {
+    try {
+      sessionStorage.setItem(DEEP_STORE + endpoint, deep ? "1" : "0");
+    } catch {}
+  }, [deep, endpoint]);
 
   const send = useCallback(
     async (message: string, m: Mode = mode) => {
@@ -74,10 +85,10 @@ export function MarthaPanel({ endpoint = "/api/chat", name = "Martha", suggestio
         const res = await fetch(endpoint, {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ history: next.slice(-16), mode: m, page: path }),
+          body: JSON.stringify({ history: next.slice(-16).map(({ role, text }) => ({ role, text })), mode: m, page: path, deep: canGoDeep && deep }),
         });
-        const data = (await res.json()) as { reply?: string; error?: string };
-        setTurns([...next, { role: "assistant", text: data.reply ?? data.error ?? "Something went wrong." }]);
+        const data = (await res.json()) as { reply?: string; error?: string; deep?: boolean };
+        setTurns([...next, { role: "assistant", text: data.reply ?? data.error ?? "Something went wrong.", deep: data.deep || undefined }]);
         router.refresh();
       } catch {
         setTurns([...next, { role: "assistant", text: "I couldn't reach Haven just now. Try again in a moment." }]);
@@ -85,7 +96,7 @@ export function MarthaPanel({ endpoint = "/api/chat", name = "Martha", suggestio
         setBusy(false);
       }
     },
-    [busy, endpoint, mode, path, router, turns],
+    [busy, canGoDeep, deep, endpoint, mode, path, router, turns],
   );
 
   useEffect(() => {
@@ -249,6 +260,7 @@ export function MarthaPanel({ endpoint = "/api/chat", name = "Martha", suggestio
                 onClick={() => {
                   setTurns([]);
                   setMode("chat");
+                  setDeep(false);
                 }}
               >
                 New chat
@@ -276,6 +288,7 @@ export function MarthaPanel({ endpoint = "/api/chat", name = "Martha", suggestio
           {turns.map((t, i) => (
             <div key={i} className={t.role === "user" ? "ml-auto w-fit max-w-[85%] rounded-2xl rounded-br-md bg-ink px-3 py-2 text-bg" : "max-w-[92%] whitespace-pre-wrap"}>
               {t.role === "assistant" ? <Linked text={t.text} /> : t.text}
+              {t.deep && <span className="mt-1 block text-[11px] text-faint">Opus</span>}
             </div>
           ))}
           {busy && <p className="animate-pulse text-sm text-muted">{name} is thinking…</p>}
@@ -314,6 +327,17 @@ export function MarthaPanel({ endpoint = "/api/chat", name = "Martha", suggestio
               <button type="button" onClick={toggleVoice} aria-label={listening ? "Stop listening" : "Talk"} className={`grid h-9 w-9 place-items-center rounded-full ${listening ? "animate-pulse bg-bad text-white" : "text-muted hover:text-ink"}`}>
                 <Icon.mic size={18} />
               </button>
+              {canGoDeep && (
+                <button
+                  type="button"
+                  onClick={() => setDeep((d) => !d)}
+                  aria-pressed={deep}
+                  title={deep ? "Opus: deeper thinking for strategy. Costs about twice as much." : "Sonnet: fast and cheaper, for everyday asks. Tap for Opus."}
+                  className={`ml-auto mr-2 rounded-full border px-2.5 py-1 text-[11px] font-medium ${deep ? "border-ink bg-ink text-bg" : "border-line text-muted hover:text-ink"}`}
+                >
+                  {deep ? "Opus · strategic" : "Sonnet · everyday"}
+                </button>
+              )}
               <button type="submit" aria-label="Send" disabled={busy || !text.trim()} className="grid h-9 w-9 place-items-center rounded-full bg-ink text-bg disabled:opacity-40">
                 <Icon.send size={17} />
               </button>

@@ -36,4 +36,4 @@ Each thread row keeps the `account_id` it arrived on, and the token for that acc
 Vercel's Hobby plan allows cron jobs once a day only. Supabase `pg_cron` + `pg_net` call `/api/jobs/sync` every 5 minutes for free, and Gmail push makes new mail show up within seconds anyway. If you move to Vercel Pro later, the schedule can move there.
 
 ## Model and cost
-Extraction and chat use `claude-opus-5-5` (set `CLAUDE_MODEL` to change). Extraction runs at low effort and only on non-bulk mail. Server-side refusal fallback is on, so a rare safety decline is retried on a fallback model instead of failing.
+Chat, extraction and background jobs use `claude-sonnet-5-5` (`MARTHA_MODEL`; `EMAIL_MODEL` for extraction). The chat has an Opus toggle for strategic conversations; it, the week plan and statement audits use `claude-opus-5-5` (`CLAUDE_DEEP_MODEL`, else `CLAUDE_MODEL`). Extraction skips CC-only mail that never names Nitya and Promotions/Social mail, strips quoted reply history, and caches the shared context (rules, lessons, team, open tasks) across threads. Server-side refusal fallback is on, so a rare safety decline is retried on a fallback model instead of failing.

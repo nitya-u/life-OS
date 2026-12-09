@@ -45,7 +45,7 @@ export type RenderMessage = {
   isNew: boolean;
 };
 
-export function renderThreadForExtraction(input: {
+export type ExtractionInput = {
   now: Date;
   timezone: string;
   accountEmail: string;
@@ -57,7 +57,34 @@ export function renderThreadForExtraction(input: {
   businesses: { slug: string; name: string; description: string | null; domains: string[] }[];
   people: { name: string; emails: string[]; role: string | null; strengths: string | null; business: string | null }[];
   openTasks: { ref?: string; title: string; status: string; due?: string | null; fromThisThread?: boolean }[];
-}): string {
+};
+
+/** Earlier messages are context only, so they get a shorter allowance than new ones. */
+const NEW_BODY_CHARS = 6000;
+const OLD_BODY_CHARS = 1500;
+
+/**
+ * Drops the quoted copy of earlier mail that a reply carries ("On Mon, X wrote:" and the "> " lines).
+ * The earlier messages are already in the thread, so the quote only costs tokens. Forwards (Gmail's
+ * "Forwarded message", Outlook's "From: … Sent: …") are kept: there the old text is the ask.
+ */
+export function stripQuoted(body: string): string {
+  const lines = body.split(/\r?\n/);
+  const cut = lines.findIndex(
+    (l, i) =>
+      /^On .{6,200}wrote:\s*$/.test(l.trim()) ||
+      (l.startsWith(">") && lines.slice(i).every((x) => !x.trim() || x.startsWith(">"))),
+  );
+  const kept = (cut > 0 ? lines.slice(0, cut) : lines).filter((l) => !l.startsWith(">"));
+  return kept.join("\n").replace(/\n{3,}/g, "\n\n").trim() || body.trim();
+}
+
+/**
+ * The prompt in two parts. `shared` (businesses, team, every open task) is the same for every thread
+ * in a sync run, so it is sent as a cached system block; `thread` (time, inbox, the mail itself)
+ * changes every call.
+ */
+export function renderExtractionParts(input: ExtractionInput): { shared: string; thread: string } {
   const fmt = (d: Date | string) =>
     new Intl.DateTimeFormat("en-GB", {
       timeZone: input.timezone,
@@ -78,26 +105,19 @@ export function renderThreadForExtraction(input: {
         .join("\n")
     : "(none yet: do not suggest delegates)";
   const open = input.openTasks.length
-    ? input.openTasks
-        .map(
-          (t) =>
-            `- ${t.ref ? `${t.ref} ` : ""}[${t.status}] ${t.title}${t.due ? ` (due ${fmt(t.due)})` : ""}${t.fromThisThread ? " (from this thread)" : ""}`,
-        )
-        .join("\n")
+    ? input.openTasks.map((t) => `- ${t.ref ? `${t.ref} ` : ""}[${t.status}] ${t.title}${t.due ? ` (due ${fmt(t.due)})` : ""}`).join("\n")
     : "(none)";
+  const ours = input.openTasks.filter((t) => t.fromThisThread);
   const thread = input.messages
     .map((m) => {
       const sender = input.sharedInbox ? "Nitya or a teammate" : "Nitya";
       const who = m.direction === "outbound" ? `${sender} (${m.from_email})` : `${m.from_name ?? ""} <${m.from_email ?? "?"}>`;
-      return `${m.isNew ? "[NEW] " : ""}${fmt(m.sent_at)} — ${who} → ${m.to_emails.join(", ")}${m.cc_emails?.length ? ` (cc ${m.cc_emails.join(", ")})` : ""}\n${(m.body_text ?? "").slice(0, 6000)}`;
+      const body = stripQuoted(m.body_text ?? "").slice(0, m.isNew ? NEW_BODY_CHARS : OLD_BODY_CHARS);
+      return `${m.isNew ? "[NEW] " : ""}${fmt(m.sent_at)} — ${who} → ${m.to_emails.join(", ")}${m.cc_emails?.length ? ` (cc ${m.cc_emails.join(", ")})` : ""}\n${body}`;
     })
     .join("\n\n---\n\n");
 
-  return `<context>
-Now: ${fmt(input.now)} (${input.timezone})
-Inbox this arrived in: ${input.accountEmail}${input.sharedInbox ? " (shared inbox: Nitya and teammates reply from it)" : ""}${input.ccOnly ? "\nNitya is only on CC of the new messages (not To)." : ""}
-Default business for this inbox: ${input.defaultBusinessSlug ?? "unknown"}
-
+  const shared = `<context>
 Businesses:
 ${businesses}
 
@@ -106,11 +126,48 @@ ${people}
 
 Open tasks already captured (all inboxes):
 ${open}
-</context>
+</context>`;
+
+  const head = `<thread_context>
+Now: ${fmt(input.now)} (${input.timezone})
+Inbox this arrived in: ${input.accountEmail}${input.sharedInbox ? " (shared inbox: Nitya and teammates reply from it)" : ""}${input.ccOnly ? "\nNitya is only on CC of the new messages (not To)." : ""}
+Default business for this inbox: ${input.defaultBusinessSlug ?? "unknown"}${ours.length ? `\nOpen tasks from this thread: ${ours.map((t) => t.ref ?? t.title).join(", ")}` : ""}
+</thread_context>`;
+
+  return {
+    shared,
+    thread: `${head}
 
 <thread subject="${(input.subject ?? "(no subject)").replace(/"/g, "'")}">
 ${thread}
-</thread>`;
+</thread>`,
+  };
+}
+
+/** The whole prompt as one string (tests and debugging). */
+export function renderThreadForExtraction(input: ExtractionInput): string {
+  const { shared, thread } = renderExtractionParts(input);
+  return `${shared}\n\n${thread}`;
+}
+
+/** Gmail's Promotions and Social tabs: marketing and notifications, never work. */
+const BULK_LABELS = ["CATEGORY_PROMOTIONS", "CATEGORY_SOCIAL"];
+
+/**
+ * Mail Martha can file without reading it with the model (Nitya, 9 Dec: cut email-reading cost).
+ * - CC-only mail that never names Nitya and has no open task from this thread: his team owns it (his rule, 8 Dec).
+ * - Promotions/Social tab mail.
+ * Returns why, or null when the model should read it.
+ */
+export function skipReason(
+  fresh: { body_text: string | null; labels?: string[] | null; direction: string }[],
+  t: { ccOnly: boolean; hasOpenTask: boolean },
+): "cc_only" | "bulk" | null {
+  const inbound = fresh.filter((m) => m.direction !== "outbound");
+  if (!inbound.length || t.hasOpenTask) return null;
+  if (inbound.every((m) => (m.labels ?? []).some((l) => BULK_LABELS.includes(l)))) return "bulk";
+  if (t.ccOnly && !inbound.some((m) => /\bnitya\b/i.test(m.body_text ?? ""))) return "cc_only";
+  return null;
 }
 
 /** Company inboxes several people reply from. Outlook shared mailboxes are flagged; Google ones are plain accounts, so go by address. */

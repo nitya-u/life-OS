@@ -76,7 +76,7 @@ ${th ? `From email thread "${th.subject ?? ""}" (thread id ${t.source_thread_id}
 
 export async function POST(req: Request) {
   if (!(await currentOwner())) return NextResponse.json({ error: "unauthorized" }, { status: 401 });
-  const { history, mode, page, task } = (await req.json()) as { history: Turn[]; mode?: string; page?: string; task?: string };
+  const { history, mode, page, task, deep } = (await req.json()) as { history: Turn[]; mode?: string; page?: string; task?: string; deep?: boolean };
   if (!Array.isArray(history) || !history.length) return NextResponse.json({ error: "empty" }, { status: 400 });
 
   const [{ data: businesses }, knowledge, focus] = await Promise.all([
@@ -100,13 +100,16 @@ ${last.content}`;
   const m = focus ? "task" : mode;
   const system = MODES[m ?? ""] ? `${SYSTEM}\n\n${MODES[m!]}` : SYSTEM;
   const tools = ALL_TOOLS;
+  // Sonnet for everyday chat; Nitya flips the toggle to Opus for strategic conversations.
+  const model = deep ? env.deepModel() : env.claudeModel();
+  const effort = deep ? "high" : mode === "discovery" ? "medium" : "low";
 
   for (let i = 0; i < 8; i++) {
     const response = await claude("chat").beta.messages.create({
-      model: env.claudeModel(),
-      max_tokens: 4096,
+      model,
+      max_tokens: deep ? 8192 : 4096,
       ...FALLBACK,
-      output_config: { effort: mode === "discovery" ? "medium" : "low" },
+      output_config: { effort },
       // Cache points: tools + persona (same for every chat), knowledge (same until Nitya's data
       // changes), and the whole conversation so far (reused by each tool step inside this reply).
       system: [
@@ -122,7 +125,7 @@ ${last.content}`;
     const calls = response.content.filter((b): b is Anthropic.Beta.BetaToolUseBlock => b.type === "tool_use");
     if (response.stop_reason !== "tool_use" || !calls.length) {
       const reply = response.content.filter((b) => b.type === "text").map((b) => (b as Anthropic.Beta.BetaTextBlock).text).join("\n").trim();
-      return NextResponse.json({ reply: reply || "Done." });
+      return NextResponse.json({ reply: reply || "Done.", deep: !!deep });
     }
     const results = await Promise.all(
       calls.map(async (c): Promise<Anthropic.Beta.BetaToolResultBlockParam> => {

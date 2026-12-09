@@ -97,7 +97,7 @@ ${taskLines.join("\n") || "No open tasks."}
 ${opts.instruction ? `<nitya_asked>${opts.instruction}</nitya_asked>` : ""}`;
 
   const response = await claude("week-plan").beta.messages.parse({
-    model: env.claudeModel(),
+    model: env.deepModel(),
     max_tokens: 16000,
     ...FALLBACK,
     output_config: { effort: "medium", format: betaZodOutputFormat(PlanSchema) },
