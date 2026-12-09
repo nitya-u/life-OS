@@ -88,3 +88,23 @@ targets:
       properties:
         com.apple.security.application-groups:
           - group.$(APP_BUNDLE_ID)
+
+# Shared schemes, so Xcode Cloud can see them (it only lists shared schemes).
+schemes:
+  Haven:
+    build:
+      targets:
+        Haven: all
+        HavenWidgets: all
+    run:
+      config: Debug
+    archive:
+      config: Release
+  HavenWidgets:
+    build:
+      targets:
+        HavenWidgets: all
+    run:
+      config: Debug
+    archive:
+      config: Release
