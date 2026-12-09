@@ -113,8 +113,11 @@ struct HavenWebView: UIViewRepresentable {
                 do {
                     let link = try await HavenAPI.sessionLink()
                     web?.load(URLRequest(url: link))
+                } catch HavenAPIError.unauthorized {
+                    // Unpaired in Haven's Settings: go back to the pairing screen instead of a login page.
+                    NotificationCenter.default.post(name: .havenUnpaired, object: nil)
                 } catch {
-                    // Stay on the login page; the magic link still works by hand.
+                    // Network trouble: stay put; pulling down to refresh tries again.
                 }
             }
         }
@@ -137,4 +140,8 @@ struct HavenWebView: UIViewRepresentable {
             return isHaven(u)
         }
     }
+}
+
+extension Notification.Name {
+    static let havenUnpaired = Notification.Name("HavenUnpaired")
 }

@@ -30,6 +30,12 @@ final class AppModel: ObservableObject {
     /// The Haven page the web view should show next (set by widget taps).
     @Published var route: Route = .init(path: "/")
 
+    init() {
+        NotificationCenter.default.addObserver(forName: .havenUnpaired, object: nil, queue: .main) { [weak self] _ in
+            Task { @MainActor in self?.unpair() }
+        }
+    }
+
     struct Route: Equatable {
         var path: String
         var openMartha = false
@@ -71,9 +77,12 @@ final class AppModel: ObservableObject {
             } catch HavenAPIError.unauthorized {
                 HavenStore.forget()
                 pairError = "Haven didn't accept that code. Make a new one in Settings → iPhone app and widgets."
-            } catch {
+            } catch is URLError {
                 // Saved anyway: the code is probably fine and the network isn't.
                 paired = true
+            } catch {
+                HavenStore.forget()
+                pairError = "Couldn't reach Haven with that code (\(error.localizedDescription)). Try again in a moment."
             }
             pairing = false
         }

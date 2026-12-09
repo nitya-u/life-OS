@@ -6,8 +6,9 @@ import { pairIphone, type PairState } from "@/app/(app)/settings/iphone-actions"
 export function PairIphone() {
   const [state, action, pending] = useActionState<PairState, FormData>(pairIphone, null);
   const [copied, setCopied] = useState(false);
+  const [done, setDone] = useState<string | null>(null);
 
-  if (state?.token && state.link) {
+  if (state?.token && state.link && state.token !== done) {
     return (
       <div className="space-y-3">
         <p className="text-sm">
@@ -29,6 +30,9 @@ export function PairIphone() {
             {copied ? "Copied" : "Copy code"}
           </button>
         </div>
+        <button type="button" className="btn-quiet btn-sm" onClick={() => setDone(state.token!)}>
+          Done
+        </button>
         <p className="text-xs text-faint">This code is shown once. Anyone holding it can see your widgets and open Haven, so keep it to yourself; you can unpair below at any time.</p>
       </div>
     );
