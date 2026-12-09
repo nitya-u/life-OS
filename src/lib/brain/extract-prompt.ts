@@ -80,11 +80,11 @@ export function stripQuoted(body: string): string {
 }
 
 /**
- * The prompt in two parts. `shared` (businesses, team, every open task) is the same for every thread
- * in a sync run, so it is sent as a cached system block; `thread` (time, inbox, the mail itself)
- * changes every call.
+ * The prompt in parts. `team` (businesses, people) changes rarely; `tasks` (every open task) changes
+ * whenever a task is added or closed; `thread` (time, inbox, the mail itself) changes every call.
+ * `shared` is team + tasks, the part that is the same for every thread at a given moment.
  */
-export function renderExtractionParts(input: ExtractionInput): { shared: string; thread: string } {
+export function renderExtractionParts(input: ExtractionInput): { team: string; tasks: string; shared: string; thread: string } {
   const fmt = (d: Date | string) =>
     new Intl.DateTimeFormat("en-GB", {
       timeZone: input.timezone,
@@ -117,16 +117,18 @@ export function renderExtractionParts(input: ExtractionInput): { shared: string;
     })
     .join("\n\n---\n\n");
 
-  const shared = `<context>
+  const team = `<context>
 Businesses:
 ${businesses}
 
 Team members who can take delegated work:
 ${people}
-
+</context>`;
+  const tasks = `<open_tasks>
 Open tasks already captured (all inboxes):
 ${open}
-</context>`;
+</open_tasks>`;
+  const shared = `${team}\n\n${tasks}`;
 
   const head = `<thread_context>
 Now: ${fmt(input.now)} (${input.timezone})
@@ -135,6 +137,8 @@ Default business for this inbox: ${input.defaultBusinessSlug ?? "unknown"}${ours
 </thread_context>`;
 
   return {
+    team,
+    tasks,
     shared,
     thread: `${head}
 

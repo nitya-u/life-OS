@@ -193,11 +193,13 @@ export async function extractThread(threadId: string): Promise<number> {
     ...FALLBACK,
     // Medium effort: matching a reminder to the right existing task needs some judgment.
     output_config: { effort: "medium", format: betaZodOutputFormat(ExtractionSchema) },
-    // About 90% of each call is the same for every thread in a sync run (rules, lessons, team, open
-    // tasks), so it sits behind two cache points; only the thread itself is new each time.
+    // About 90% of each call is the same for every thread (rules, lessons, team, open tasks). Mail
+    // arrives every 5-15 minutes, so the 5-minute cache mostly expired between calls (measured 9 Dec:
+    // 1 hit in 7). Rules + lessons + team rarely change: cached for an hour. Open tasks change with
+    // every new or closed task: 5-minute cache, which still pays off inside a burst of mail.
     system: [
-      { type: "text", text: EXTRACTION_SYSTEM_PROMPT + lessonText, cache_control: { type: "ephemeral" } },
-      { type: "text", text: prompt.shared, cache_control: { type: "ephemeral" } },
+      { type: "text", text: `${EXTRACTION_SYSTEM_PROMPT}${lessonText}\n\n${prompt.team}`, cache_control: { type: "ephemeral", ttl: "1h" } },
+      { type: "text", text: prompt.tasks, cache_control: { type: "ephemeral" } },
     ],
     messages: [{ role: "user", content: prompt.thread }],
   });
