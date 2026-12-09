@@ -77,14 +77,14 @@ enum HavenStore {
 enum HavenAPIError: Error { case notPaired, unauthorized, server(Int), badResponse }
 
 enum HavenAPI {
-    private static let session: URLSession = {
+    static let session: URLSession = {
         let c = URLSessionConfiguration.ephemeral
         c.timeoutIntervalForRequest = 15
         c.requestCachePolicy = .reloadIgnoringLocalCacheData
         return URLSession(configuration: c)
     }()
 
-    private static func request(_ path: String, method: String = "GET") throws -> URLRequest {
+    static func request(_ path: String, method: String = "GET") throws -> URLRequest {
         guard let token = HavenStore.token else { throw HavenAPIError.notPaired }
         var r = URLRequest(url: HavenStore.baseURL.appendingPathComponent(path))
         r.httpMethod = method
@@ -93,7 +93,7 @@ enum HavenAPI {
         return r
     }
 
-    private static func check(_ response: URLResponse) throws {
+    static func check(_ response: URLResponse) throws {
         guard let http = response as? HTTPURLResponse else { throw HavenAPIError.badResponse }
         if http.statusCode == 401 { throw HavenAPIError.unauthorized }
         if !(200..<300).contains(http.statusCode) { throw HavenAPIError.server(http.statusCode) }

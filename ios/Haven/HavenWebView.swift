@@ -6,6 +6,8 @@ import WebKit
 /// other sites (Google sign-in, mail links) to Safari.
 struct HavenWebView: UIViewRepresentable {
     let route: AppModel.Route
+    /// In a native tab: hide the website's own header and tab bar (the app draws its own).
+    var native = false
 
     func makeCoordinator() -> Coordinator { Coordinator() }
 
@@ -15,6 +17,10 @@ struct HavenWebView: UIViewRepresentable {
         config.allowsInlineMediaPlayback = true
         config.mediaTypesRequiringUserActionForPlayback = []
         config.applicationNameForUserAgent = "HavenApp/1.0"
+        if native {
+            let js = "document.documentElement.classList.add('haven-native');"
+            config.userContentController.addUserScript(WKUserScript(source: js, injectionTime: .atDocumentStart, forMainFrameOnly: true))
+        }
 
         let web = WKWebView(frame: .zero, configuration: config)
         web.navigationDelegate = context.coordinator

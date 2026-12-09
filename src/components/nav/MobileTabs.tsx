@@ -9,7 +9,7 @@ import { OpenMartha } from "@/components/martha/OpenMartha";
  */
 export function MobileTabs() {
   return (
-    <nav className="fixed inset-x-0 bottom-0 z-30 grid grid-cols-5 border-t border-line bg-bg/95 pb-[env(safe-area-inset-bottom)] pl-[env(safe-area-inset-left)] pr-[env(safe-area-inset-right)] backdrop-blur lg:hidden" aria-label="Tabs">
+    <nav data-web-chrome className="fixed inset-x-0 bottom-0 z-30 grid grid-cols-5 border-t border-line bg-bg/95 pb-[env(safe-area-inset-bottom)] pl-[env(safe-area-inset-left)] pr-[env(safe-area-inset-right)] backdrop-blur lg:hidden" aria-label="Tabs">
       <TabLink href="/tasks" label="Tasks" icon={<Icon.check size={20} />} />
       <TabLink href="/health" label="Health" icon={<Icon.heart size={20} />} />
       <OpenMartha className="grid place-items-center" aria-label="Ask Martha">

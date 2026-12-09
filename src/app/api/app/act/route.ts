@@ -1,0 +1,88 @@
+import { NextResponse, after } from "next/server";
+import { revalidatePath } from "next/cache";
+import { verifyDevice } from "@/lib/widget/devices";
+import { adminClient } from "@/lib/supabase/admin";
+import { delegateTaskTo, dismissTask, type DismissKind } from "@/lib/life/delegate";
+import { settleThreadByHand } from "@/lib/life/replies";
+import { pushTaskNow } from "@/lib/clickup/sync";
+
+type Body = {
+  kind: "task" | "reply" | "suggestion";
+  id: string;
+  action: string;
+  personId?: string;
+  brief?: string;
+  clear?: DismissKind;
+  why?: string;
+};
+
+const UUID = /^[0-9a-f-]{36}$/i;
+
+/**
+ * POST /api/app/act: one tap from the native Work tab. Same effects as the buttons on the Tasks page,
+ * and ClickUp hears about it within seconds.
+ */
+export async function POST(req: Request) {
+  if (!(await verifyDevice(req.headers.get("authorization")))) return NextResponse.json({ error: "unauthorized" }, { status: 401 });
+  const b = (await req.json().catch(() => null)) as Body | null;
+  if (!b || !UUID.test(b.id ?? "")) return NextResponse.json({ error: "bad request" }, { status: 400 });
+  const db = adminClient();
+  const now = new Date().toISOString();
+  const toClickUp = () => after(() => pushTaskNow(b.id));
+  let note = "";
+
+  try {
+    if (b.kind === "task") {
+      switch (b.action) {
+        case "done":
+          await db.from("tasks").update({ status: "done", completed_at: now, closed_by: "me" }).eq("id", b.id);
+          toClickUp();
+          break;
+        case "accept":
+          await db.from("tasks").update({ status: "todo", owner: "me" }).eq("id", b.id);
+          toClickUp();
+          break;
+        case "tomorrow": {
+          const tomorrow = new Date(Date.now() + 86_400_000 + 5.5 * 3_600_000).toISOString().slice(0, 10);
+          const { data } = await db.from("tasks").select("horizon").eq("id", b.id).maybeSingle();
+          await db
+            .from("tasks")
+            .update({ due_at: new Date(`${tomorrow}T18:00:00+05:30`).toISOString(), ...(data?.horizon === "today" ? { horizon: null, horizon_set_at: now } : {}) })
+            .eq("id", b.id);
+          break;
+        }
+        case "today":
+          await db.from("tasks").update({ horizon: "today", horizon_set_at: now, blocked_on: null }).eq("id", b.id);
+          break;
+        case "handoff":
+          if (!UUID.test(b.personId ?? "")) return NextResponse.json({ error: "who?" }, { status: 400 });
+          note = (await delegateTaskTo(b.id, b.personId!, b.brief?.slice(0, 2000) ?? null)).trim();
+          break;
+        case "takeback":
+          await db.from("tasks").update({ owner: "me", status: "todo", assignee_id: null }).eq("id", b.id);
+          toClickUp();
+          break;
+        case "clear":
+          if (!b.clear || !["delete", "not_mine", "not_task", "closed"].includes(b.clear)) return NextResponse.json({ error: "how?" }, { status: 400 });
+          await dismissTask(b.id, b.clear, b.why?.slice(0, 1000) ?? null);
+          toClickUp();
+          break;
+        default:
+          return NextResponse.json({ error: "unknown action" }, { status: 400 });
+      }
+    } else if (b.kind === "reply") {
+      if (b.action !== "replied" && b.action !== "no_reply") return NextResponse.json({ error: "unknown action" }, { status: 400 });
+      await settleThreadByHand(b.id, b.action);
+    } else if (b.kind === "suggestion") {
+      const { data: s } = await db.from("delegation_suggestions").select("task_id, person_id").eq("id", b.id).maybeSingle();
+      if (!s) return NextResponse.json({ error: "gone" }, { status: 404 });
+      if (b.action === "accept") note = (await delegateTaskTo(s.task_id, s.person_id)).trim();
+      else await db.from("delegation_suggestions").update({ status: "dismissed", decided_at: now }).eq("id", b.id);
+    } else return NextResponse.json({ error: "bad request" }, { status: 400 });
+  } catch (e) {
+    console.error("app act", b.kind, b.action, e);
+    return NextResponse.json({ error: String((e as Error).message ?? e).slice(0, 200) }, { status: 500 });
+  }
+  revalidatePath("/", "layout");
+  return NextResponse.json({ ok: true, note });
+}
