@@ -1,5 +1,6 @@
 import { Suspense } from "react";
 import Link from "next/link";
+import { io } from "next/cache";
 import { Loading } from "@/components/Loading";
 import { PageHeader, Section, Empty } from "@/components/ui/Page";
 import { Submit } from "@/components/ui/Submit";
@@ -81,6 +82,7 @@ async function TasksContent({ searchParams }: { searchParams: PageProps<"/tasks"
   const tab = (TABS.some((t) => t.key === sp.tab) ? sp.tab : "mine") as Tab;
   const src = (SOURCES.some((s) => s.key === sp.src) ? sp.src : "all") as Src;
   const showOld = sp.all === "1";
+  await io();
   const now = nowMs();
   const db = await serverClient();
   const weekAgo = new Date(now - 7 * DAY).toISOString();

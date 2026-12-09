@@ -28,7 +28,7 @@ export const vapidPublicKey = async () => (await vapid()).publicKey;
 export type PushMessage = { title: string; body: string; url?: string; tag?: string; actions?: { action: string; title: string }[] };
 
 /** Sends to every subscribed device. Drops subscriptions the push service says are gone. */
-export async function sendPush(msg: PushMessage): Promise<{ sent: number; failed: number }> {
+export async function sendPush(msg: PushMessage): Promise<{ sent: number; failed: number; error?: string }> {
   const db = adminClient();
   const { data: subs } = await db.from("push_subscriptions").select("id, endpoint, keys, failures");
   if (!subs?.length) return { sent: 0, failed: 0 };
@@ -36,6 +36,7 @@ export async function sendPush(msg: PushMessage): Promise<{ sent: number; failed
   const vapidDetails = { subject: env.appBaseUrl().startsWith("https://") ? env.appBaseUrl() : "https://www.nityaumat.com", publicKey, privateKey };
   let sent = 0;
   let failed = 0;
+  let lastError: string | undefined;
   await Promise.all(
     subs.map(async (s) => {
       try {
@@ -47,9 +48,12 @@ export async function sendPush(msg: PushMessage): Promise<{ sent: number; failed
         const code = e instanceof WebPushError ? e.statusCode : 0;
         if (code === 404 || code === 410 || (s.failures ?? 0) >= 9) await db.from("push_subscriptions").delete().eq("id", s.id);
         else await db.from("push_subscriptions").update({ failures: (s.failures ?? 0) + 1 }).eq("id", s.id);
-        console.error("push failed", code, String((e as Error).message ?? e).slice(0, 200));
+        // The push service says why in the body (Apple: {"reason":"VapidPkHashMismatch"} and the like).
+        const why = e instanceof WebPushError ? String(e.body ?? "").slice(0, 200) : "";
+        lastError = why || String((e as Error).message ?? e).slice(0, 200);
+        console.error("push failed", code, new URL(s.endpoint).host, lastError);
       }
     }),
   );
-  return { sent, failed };
+  return { sent, failed, error: lastError };
 }

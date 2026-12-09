@@ -1,6 +1,5 @@
 import { NextResponse } from "next/server";
-import { CHAT_TOOLS, runChatTool } from "@/lib/brain/chat-tools";
-import { CONNECTOR_TOOLS, runConnectorTool } from "@/lib/brain/connector-tools";
+import { ALL_TOOLS, runAnyTool } from "@/lib/brain/all-tools";
 import { verifyAccessToken } from "@/lib/mcp/oauth";
 import { env } from "@/lib/env";
 
@@ -15,14 +14,16 @@ const PROTOCOLS = ["2025-11-25", "2025-06-18", "2025-03-26"];
 
 type Rpc = { jsonrpc: "2.0"; id?: string | number | null; method: string; params?: Record<string, unknown> };
 
+/** Every tool Martha has in the app (tasks, plans, health, money, calls included), in MCP's shape. */
 function toolList() {
-  return [...CONNECTOR_TOOLS, ...CHAT_TOOLS].map((t) => {
-    const tool = t as { name: string; description?: string; input_schema: Record<string, unknown> };
-    return { name: tool.name, description: tool.description ?? "", inputSchema: tool.input_schema };
+  return ALL_TOOLS.flatMap((t) => {
+    const tool = t as { name?: string; description?: string; input_schema?: Record<string, unknown> };
+    return tool.name && tool.input_schema ? [{ name: tool.name, description: tool.description ?? "", inputSchema: tool.input_schema }] : [];
   });
 }
 
-const INSTRUCTIONS = `Haven is Nitya's personal system. It covers ALL of his email accounts (six Google Workspace accounts and two Outlook mailboxes, including shared contact@ inboxes), every calendar, his ClickUp "Nitya's Tasks" list, Gemini meeting notes, Whoop health data and a private documents vault. Times are IST (Asia/Calcutta). Anything sent on her behalf is drafted with draft_message and waits for his one-tap approval in Haven; never say a message was sent.`;
+const INSTRUCTIONS = `Haven is Nitya's personal system, and these are the tools of Martha, his assistant inside it. Nitya is a man (he/him). It covers all of his email (six Google Workspace accounts and Microsoft for Prospicience, including shared contact@ inboxes), every calendar, Slack, his ClickUp tasks and team, his Notion workspace, Gemini meeting notes, Whoop, his goals and weekly plan, health log and personal money. Times are IST (Asia/Calcutta).
+Look things up with the tools before answering. When he directly tells you to do something (add an event, send a message he has described, log a meal), do it and confirm briefly. Messages to other people go through draft_message then send_draft: send straight away only if he told you to send it and what to say; otherwise show him the draft first. Never say something was sent, booked or called unless the tool confirmed it. Never store passwords, PINs, CVVs or OTPs.`;
 
 async function handle(msg: Rpc): Promise<object | null> {
   const reply = (result: unknown) => ({ jsonrpc: "2.0", id: msg.id ?? null, result });
@@ -45,7 +46,7 @@ async function handle(msg: Rpc): Promise<object | null> {
       const name = String(msg.params?.name ?? "");
       const args = (msg.params?.arguments ?? {}) as Record<string, unknown>;
       try {
-        const text = (await runConnectorTool(name, args, { via: "mcp" })) ?? (await runChatTool(name, args));
+        const text = await runAnyTool(name, args, "mcp");
         return reply({ content: [{ type: "text", text }], isError: false });
       } catch (e) {
         return reply({ content: [{ type: "text", text: `Error: ${(e as Error).message}` }], isError: true });

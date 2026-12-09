@@ -57,6 +57,8 @@ export type ExtractionInput = {
   businesses: { slug: string; name: string; description: string | null; domains: string[] }[];
   people: { name: string; emails: string[]; role: string | null; strengths: string | null; business: string | null }[];
   openTasks: { ref?: string; title: string; status: string; due?: string | null; fromThisThread?: boolean }[];
+  /** How the open-task list was chosen, when it isn't the full list. */
+  openTasksNote?: string;
 };
 
 /** Earlier messages are context only, so they get a shorter allowance than new ones. */
@@ -80,9 +82,9 @@ export function stripQuoted(body: string): string {
 }
 
 /**
- * The prompt in two parts. `shared` (businesses, team, every open task) is the same for every thread
- * in a sync run, so it is sent as a cached system block; `thread` (time, inbox, the mail itself)
- * changes every call.
+ * The prompt in two parts. `shared` (businesses, team) stays the same for hours, so it is sent as a
+ * cached system block; `thread` (time, inbox, the open tasks that could match, the mail itself)
+ * changes every call. The task list changes ~30 times a day, so it must never sit in the cached part.
  */
 export function renderExtractionParts(input: ExtractionInput): { shared: string; thread: string } {
   const fmt = (d: Date | string) =>
@@ -117,22 +119,24 @@ export function renderExtractionParts(input: ExtractionInput): { shared: string;
     })
     .join("\n\n---\n\n");
 
+  // Stable for hours (businesses and team rarely change), so it sits behind the one-hour cache.
   const shared = `<context>
 Businesses:
 ${businesses}
 
 Team members who can take delegated work:
 ${people}
-
-Open tasks already captured (all inboxes):
-${open}
 </context>`;
 
   const head = `<thread_context>
 Now: ${fmt(input.now)} (${input.timezone})
 Inbox this arrived in: ${input.accountEmail}${input.sharedInbox ? " (shared inbox: Nitya and teammates reply from it)" : ""}${input.ccOnly ? "\nNitya is only on CC of the new messages (not To)." : ""}
 Default business for this inbox: ${input.defaultBusinessSlug ?? "unknown"}${ours.length ? `\nOpen tasks from this thread: ${ours.map((t) => t.ref ?? t.title).join(", ")}` : ""}
-</thread_context>`;
+</thread_context>
+
+<open_tasks note="${input.openTasksNote ?? "Open tasks already captured, all inboxes"}">
+${open}
+</open_tasks>`;
 
   return {
     shared,
@@ -182,4 +186,49 @@ export function dueToTimestamp(date: string | null, time: string | null, offset 
   const t = time && /^\d{2}:\d{2}$/.test(time) ? `${time}:00` : "18:00:00";
   const d = new Date(`${date}T${t}${offset}`);
   return Number.isNaN(d.getTime()) ? null : d.toISOString();
+}
+
+/** Words too common to tell one task from another. */
+const STOP = new Set(["gmail", "googlemail", "google", "outlook", "hotmail", "yahoo", "icloud", "mail", "email", "com", "www", "the", "and", "for"]);
+
+/** The distinctive part of a sender's domain: "billing@mail.anthropic.com" -> "anthropic". */
+export function senderKey(email: string | null | undefined): string | null {
+  const host = (email?.split("@")[1] ?? "").toLowerCase();
+  const parts = host.split(".").filter(Boolean);
+  if (parts.length < 2) return null;
+  const second = parts[parts.length - 2];
+  // co.in / com.au style endings: step one further left.
+  const key = ["co", "com", "org", "net", "gov", "ac"].includes(second) && parts.length >= 3 ? parts[parts.length - 3] : second;
+  return key.length >= 3 && !STOP.has(key) ? key : null;
+}
+
+export type TaskCandidate = { id: string; title: string; details?: string | null; fromThisThread: boolean; sameSender: boolean };
+
+/**
+ * Which open tasks to show the model for one email (audit, 9 Dec: the full list of 120 was ~90% of
+ * every call). Always: tasks from this thread and tasks tied to the same sender. Then the closest
+ * by meaning (`semanticIds`, best first) and by shared words, up to `max`. Order of the input is kept.
+ */
+export function pickCandidateTasks<T extends TaskCandidate>(tasks: T[], mail: { subject: string | null; senders: (string | null)[]; text: string }, semanticIds: string[], max = 30): T[] {
+  const keys = [...new Set(mail.senders.map(senderKey).filter((k): k is string => !!k))];
+  const words = new Set(
+    `${mail.subject ?? ""} ${mail.text.slice(0, 2000)}`
+      .toLowerCase()
+      .split(/[^a-z0-9]+/)
+      .filter((w) => w.length >= 5 && !STOP.has(w)),
+  );
+  const rank = new Map(semanticIds.map((id, i) => [id, i]));
+  const scored = tasks.map((t, i) => {
+    const hay = `${t.title} ${t.details ?? ""}`.toLowerCase();
+    const must = t.fromThisThread || t.sameSender || keys.some((k) => hay.includes(k));
+    const overlap = hay.split(/[^a-z0-9]+/).filter((w) => words.has(w)).length;
+    const sem = rank.has(t.id) ? 100 - rank.get(t.id)! : 0;
+    return { t, i, must, score: sem + Math.min(overlap, 10) * 3 };
+  });
+  const keep = new Set(scored.filter((s) => s.must).map((s) => s.i));
+  for (const s of scored.filter((x) => !x.must && x.score > 0).sort((a, b) => b.score - a.score)) {
+    if (keep.size >= max) break;
+    keep.add(s.i);
+  }
+  return scored.filter((s) => keep.has(s.i)).map((s) => s.t);
 }

@@ -21,7 +21,11 @@ export async function POST(req: Request) {
     .from("push_subscriptions")
     .upsert({ endpoint: s.endpoint, keys: { p256dh: s.keys.p256dh, auth: s.keys.auth }, user_agent: req.headers.get("user-agent")?.slice(0, 300) ?? null, failures: 0 }, { onConflict: "endpoint" });
   if (error) return NextResponse.json({ error: error.message }, { status: 500 });
-  if (test) await sendPush({ title: "Martha", body: "Notifications are on. I'll remind you about water through the day.", url: "/health", tag: "hello" });
+  if (test) {
+    // Say so if the hello never left: otherwise the toggle reads "on" while nothing arrives.
+    const r = await sendPush({ title: "Martha", body: "Notifications are on. I'll remind you about water through the day.", url: "/health", tag: "hello" });
+    if (!r.sent) return NextResponse.json({ error: `The test notification didn't go through${r.error ? ` (${r.error})` : ""}. Turn it off and on again.` }, { status: 502 });
+  }
   return NextResponse.json({ ok: true });
 }
 

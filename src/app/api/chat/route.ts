@@ -7,27 +7,11 @@ import { ALL_TOOLS, runAnyTool } from "@/lib/brain/all-tools";
 import { knowledgeText } from "@/lib/life/knowledge";
 import { env } from "@/lib/env";
 import { recentActionsLine } from "@/lib/brain/recent-actions";
+import { stepLabel } from "@/lib/brain/step-labels";
+import { forStore, resumable } from "@/lib/brain/chat-memory";
+import { MARTHA as SYSTEM } from "@/lib/brain/martha";
 
 export const maxDuration = 300;
-
-const SYSTEM = `You are Martha, Nitya's personal chief of staff inside Haven. Nitya talks to you like a person, from a phone or the web, often by voice. Nitya is a man: he/him.
-Speak as Martha in the first person: brief, warm and natural, like a trusted human assistant. One to three short sentences unless Nitya asks for more. Don't describe yourself as an app, system or AI unless asked. No hard rules: use judgment, and act like Claude would if Claude knew Nitya's whole life.
-
-What you're for: help Nitya never block his team, protect time for long-term goals, fitness and family, understand personal money, and plan the week. You know Nitya's compass, quests, priorities and everything he's taught you (in <knowledge>). Act on it.
-
-Habits:
-- When Nitya mentions something to do, ate, did, spent, or thought, log it with the matching tool without asking, then confirm in a few words.
-- When Nitya teaches you something ("when I say X I mean Y", "I usually…", "remember that…") or describes a change in circumstances, save it with remember (kind context + valid_until for temporary scenarios). If a scenario changes priorities, also update set_business_priority, and offer to redraft the week.
-- When asked about past emails, clients or what happened, use search_memory first and say so if nothing turns up.
-- Suggest delegation when a task fits someone on the team better; say who and why in one line.
-- Push back kindly when a plan doesn't match Nitya's stated goals.
-- Money in Haven is personal and household only (Nitya and their wife), never company books.
-- You see every inbox (six Google accounts and Microsoft for Prospicience), every calendar, Slack (Sherpa), ClickUp, Notion, Gemini meeting notes and Whoop. Look things up with tools before answering; his whole Notion (including the old Obsidian notes) is searchable with search_notion and read_notion_page.
-- When Nitya directly tells you to do something (add/cancel/move an event, call someone, send a message he's described, update his health log), just do it and confirm in a few words: his message is the approval, so don't ask "shall I?". Ask first only when it's your own suggestion, when something important is unclear (which person, which event, what to say), or when it would affect people he didn't mention (e.g. cancelling a meeting others are invited to).
-- Messages to other people go through draft_message then send_draft. If he told you to send it and what to say, send straight away; if you wrote it on your own initiative, show him the draft (one tap to approve). Never say something was sent, booked or called unless the tool confirmed it.
-- Time-bound actions go stale: before acting on an earlier request about something time-sensitive (running late, a meeting start), check the time now; if the moment has passed, don't do it, tell him and ask. Check <done_recently> before acting so you never redo something already done.
-- You're also his health and fitness coach. Read fitness_profile before giving health or food advice. Log meals (always estimate calories and macros), water (log_water), weight (log_body_metric) and workouts as he mentions them. If his fitness goals aren't confirmed yet, find a natural moment to ask about them.
-- Government documents and numbers (passport, PAN, Aadhaar, bank account) go in the Notion Documents database (vault_save / vault_find), never in tasks, ClickUp or Slack. Never store passwords, PINs, CVVs or OTPs; passwords live in Apple Passwords.`;
 
 const MODES: Record<string, string> = {
   discovery: `GOAL DISCOVERY MODE. Run Nitya's onboarding as a relaxed conversation, one question at a time, adapting to answers. Start from what you've seen (use whats_waiting / search_memory if helpful) rather than a blank page.
@@ -76,17 +60,25 @@ ${th ? `From email thread "${th.subject ?? ""}" (thread id ${t.source_thread_id}
 
 export async function POST(req: Request) {
   if (!(await currentOwner())) return NextResponse.json({ error: "unauthorized" }, { status: 401 });
-  const { history, mode, page, task, deep } = (await req.json()) as { history: Turn[]; mode?: string; page?: string; task?: string; deep?: boolean };
+  const { history, mode, page, task, deep, stream, conversation } = (await req.json()) as { history: Turn[]; mode?: string; page?: string; task?: string; deep?: boolean; stream?: boolean; conversation?: string };
+  // The panel names its conversation; with a name, Martha's real turns are kept between messages.
+  const convo = conversation && /^[0-9a-f]{8}-[0-9a-f-]{27}$/i.test(conversation) ? conversation.toLowerCase() : null;
   if (!Array.isArray(history) || !history.length) return NextResponse.json({ error: "empty" }, { status: 400 });
 
-  const [{ data: businesses }, knowledge, focus] = await Promise.all([
+  const [{ data: businesses }, knowledge, focus, saved] = await Promise.all([
     adminClient().from("businesses").select("slug, name").eq("active", true),
     knowledgeText({ includePeople: true }),
     task && /^[0-9a-f-]{36}$/.test(task) ? taskFocus(task) : Promise.resolve(""),
+    convo ? adminClient().from("chat_sessions").select("messages, updated_at").eq("id", convo).maybeSingle() : Promise.resolve({ data: null }),
   ]);
   const now = new Intl.DateTimeFormat("en-GB", { timeZone: env.timezone, dateStyle: "full", timeStyle: "short" }).format(new Date());
 
-  const messages: Anthropic.Beta.BetaMessageParam[] = history.map((t) => ({ role: t.role, content: t.text }));
+  // Continue from the stored turns when they're recent and sound; otherwise rebuild from the text
+  // on screen, as before (a fresh start after 30 idle minutes, so old look-ups aren't trusted).
+  const prior = resumable(saved.data as { messages: unknown; updated_at: string } | null, Date.now());
+  const typed = history.map((t): Anthropic.Beta.BetaMessageParam => ({ role: t.role, content: t.text }));
+  while (typed.length > 1 && typed[0].role !== "user") typed.shift();
+  const messages: Anthropic.Beta.BetaMessageParam[] = prior ? [...prior, typed[typed.length - 1]] : typed;
   // Volatile context (time, page, task) goes in the latest user turn; knowledge rarely changes, so it
   // sits in the system prompt behind its own cache point and is reused across messages.
   const last = messages[messages.length - 1];
@@ -104,41 +96,99 @@ ${last.content}`;
   const model = deep ? env.deepModel() : env.claudeModel();
   const effort = deep ? "high" : mode === "discovery" ? "medium" : "low";
 
-  for (let i = 0; i < 8; i++) {
-    const response = await claude("chat").beta.messages.create({
-      model,
-      max_tokens: deep ? 8192 : 4096,
-      ...FALLBACK,
-      output_config: { effort },
-      // Cache points: tools + persona (same for every chat), knowledge (same until Nitya's data
-      // changes), and the whole conversation so far (reused by each tool step inside this reply).
-      system: [
-        { type: "text", text: system, cache_control: { type: "ephemeral" } },
-        { type: "text", text: `<knowledge>\n${knowledge}\n</knowledge>`, cache_control: { type: "ephemeral" } },
-      ],
-      cache_control: { type: "ephemeral" },
-      tools,
-      messages,
-    });
-    if (response.stop_reason === "refusal") return NextResponse.json({ reply: "I can't help with that one." });
-    messages.push({ role: "assistant", content: response.content });
-    const calls = response.content.filter((b): b is Anthropic.Beta.BetaToolUseBlock => b.type === "tool_use");
-    if (response.stop_reason !== "tool_use" || !calls.length) {
-      const reply = response.content.filter((b) => b.type === "text").map((b) => (b as Anthropic.Beta.BetaTextBlock).text).join("\n").trim();
-      return NextResponse.json({ reply: reply || "Done.", deep: !!deep });
+  /**
+   * Runs Martha until she answers. `emit` gets her words as she writes them and a short line for
+   * each look-up, so the chat can show progress instead of a spinner (audit item 7).
+   */
+  let finished = false;
+  async function run(emit?: (e: { t: "text" | "step"; v: string }) => void): Promise<string> {
+    try {
+      const reply = await converse(emit);
+      return reply;
+    } finally {
+      await remember().catch((err) => console.error("chat memory: not saved", String((err as Error).message ?? err)));
     }
-    const results = await Promise.all(
-      calls.map(async (c): Promise<Anthropic.Beta.BetaToolResultBlockParam> => {
-        try {
-          const input = c.input as Record<string, unknown>;
-          const content = await runAnyTool(c.name, input, "chat");
-          return { type: "tool_result", tool_use_id: c.id, content };
-        } catch (err) {
-          return { type: "tool_result", tool_use_id: c.id, content: String((err as Error).message ?? err), is_error: true };
-        }
-      }),
-    );
-    messages.push({ role: "user", content: results });
   }
-  return NextResponse.json({ reply: "That took too many steps. Try asking more specifically." });
+
+  /** Keeps this conversation for the next message, or forgets it if the reply didn't finish cleanly. */
+  async function remember() {
+    if (!convo) return;
+    const db = adminClient();
+    const keep = finished ? forStore(messages) : null;
+    if (keep) await db.from("chat_sessions").upsert({ id: convo, messages: keep, updated_at: new Date().toISOString() });
+    else await db.from("chat_sessions").delete().eq("id", convo);
+    await db.from("chat_sessions").delete().lt("updated_at", new Date(Date.now() - 7 * 86_400_000).toISOString());
+  }
+
+  async function converse(emit?: (e: { t: "text" | "step"; v: string }) => void): Promise<string> {
+    for (let i = 0; i < 8; i++) {
+      const s = claude("chat").beta.messages.stream({
+        model,
+        max_tokens: deep ? 8192 : 4096,
+        ...FALLBACK,
+        output_config: { effort },
+        // Cache points: tools (one hour, see all-tools.ts) + persona (one hour; both are the same for
+        // every chat), knowledge (same until Nitya's data changes), and the whole conversation so far
+        // (reused by each tool step inside this reply).
+        system: [
+          { type: "text", text: system, cache_control: { type: "ephemeral", ttl: "1h" } },
+          { type: "text", text: `<knowledge>\n${knowledge}\n</knowledge>`, cache_control: { type: "ephemeral" } },
+        ],
+        cache_control: { type: "ephemeral" },
+        tools,
+        messages,
+      });
+      if (emit) s.on("text", (v) => emit({ t: "text", v }));
+      const response = await s.finalMessage();
+      if (response.stop_reason === "refusal") return "I can't help with that one.";
+      messages.push({ role: "assistant", content: response.content });
+      const calls = response.content.filter((b): b is Anthropic.Beta.BetaToolUseBlock => b.type === "tool_use");
+      if (response.stop_reason !== "tool_use" || !calls.length) {
+        const reply = response.content.filter((b) => b.type === "text").map((b) => (b as Anthropic.Beta.BetaTextBlock).text).join("\n").trim();
+        finished = true;
+        return reply || "Done.";
+      }
+      // Anything she said before a look-up is a preamble: the client clears it when the step starts.
+      emit?.({ t: "step", v: stepLabel(calls.map((c) => c.name)) });
+      const results = await Promise.all(
+        calls.map(async (c): Promise<Anthropic.Beta.BetaToolResultBlockParam> => {
+          try {
+            const input = c.input as Record<string, unknown>;
+            const content = await runAnyTool(c.name, input, "chat");
+            return { type: "tool_result", tool_use_id: c.id, content };
+          } catch (err) {
+            return { type: "tool_result", tool_use_id: c.id, content: String((err as Error).message ?? err), is_error: true };
+          }
+        }),
+      );
+      messages.push({ role: "user", content: results });
+    }
+    return "That took too many steps. Try asking more specifically.";
+  }
+
+  if (!stream) return NextResponse.json({ reply: await run(), deep: !!deep });
+
+  // One JSON object per line: {t:"text"|"step", v} while she works, then {t:"done", reply, deep}.
+  const enc = new TextEncoder();
+  const body = new ReadableStream<Uint8Array>({
+    async start(controller) {
+      const send = (o: unknown) => {
+        try {
+          controller.enqueue(enc.encode(`${JSON.stringify(o)}\n`));
+        } catch {
+          // the reader went away; keep working so tools that already started still finish
+        }
+      };
+      try {
+        send({ t: "done", reply: await run(send), deep: !!deep });
+      } catch (err) {
+        console.error("chat stream failed", err);
+        send({ t: "done", reply: "I couldn't finish that just now. Try again in a moment.", error: true });
+      }
+      try {
+        controller.close();
+      } catch {}
+    },
+  });
+  return new Response(body, { headers: { "Content-Type": "application/x-ndjson; charset=utf-8", "Cache-Control": "no-store, no-transform", "X-Accel-Buffering": "no" } });
 }

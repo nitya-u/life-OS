@@ -29,14 +29,14 @@ Mark a task resolved only with clear evidence about the same thing (same payee, 
 Examples that ARE resolved: a "payment failed", "confirm your payment", "subscription paused" or "invoice due" task from a vendor, followed by that vendor's receipt or "payment successful" for the same plan or amount; a "send X the deck" task followed by Nitya's email attaching it.
 A newer reminder, a newer failure, or an invoice for a later period means it is still open. A different period (November vs October) is a different task. If the evidence is only suggestive, leave it open.`;
 
-type Task = { id: string; title: string; details: string | null; created_at: string; source_message_id: string | null; source_thread_id: string | null; source_quote: string | null; origin?: Msg | null };
-type Msg = { id: string; thread_id: string; direction: string; from_email: string | null; from_name: string | null; sent_at: string; snippet: string | null; body_text: string | null };
+type Task = { id: string; title: string; details: string | null; created_at: string; reconciled_at?: string | null; source_message_id: string | null; source_thread_id: string | null; source_quote: string | null; origin?: Msg | null };
+type Msg = { id: string; thread_id: string; direction: string; from_email: string | null; from_name: string | null; sent_at: string; created_at?: string; snippet: string | null; body_text: string | null };
 
 const domainOf = (e: string | null) => (e?.split("@")[1] ?? "").toLowerCase();
 
 async function laterMessages(task: Task): Promise<Msg[]> {
   const db = adminClient();
-  const cols = "id, thread_id, direction, from_email, from_name, sent_at, snippet, body_text";
+  const cols = "id, thread_id, direction, from_email, from_name, sent_at, created_at, snippet, body_text";
   const { data: src } = task.source_message_id ? await db.from("messages").select(cols).eq("id", task.source_message_id).maybeSingle() : { data: null };
   task.origin = src as Msg | null;
   const after = (src as Msg | null)?.sent_at ?? task.created_at;
@@ -75,7 +75,7 @@ export async function reconcileOpenTasks(limit = 24, opts: { recheckAll?: boolea
   const db = adminClient();
   let q = db
     .from("tasks")
-    .select("id, title, details, created_at, source_message_id, source_thread_id, source_quote")
+    .select("id, title, details, created_at, reconciled_at, source_message_id, source_thread_id, source_quote")
     .in("status", ["inbox", "todo", "doing", "waiting"])
     .not("source_thread_id", "is", null)
     .order("reconciled_at", { ascending: true, nullsFirst: true })
@@ -90,8 +90,15 @@ export async function reconcileOpenTasks(limit = 24, opts: { recheckAll?: boolea
   const batch: { task: Task; ref: string; msgs: Msg[] }[] = [];
   for (const t of (tasks ?? []) as Task[]) {
     const msgs = await laterMessages(t);
-    if (msgs.length) batch.push({ task: t, ref: `T${batch.length + 1}`, msgs });
-    else {
+    // Already judged against this same mail: asking again would give the same answer (audit, 9 Dec).
+    // A message counts as new by when Haven stored it, so mail backfilled from a new inbox is seen.
+    const since = t.reconciled_at ? new Date(t.reconciled_at).getTime() : 0;
+    const hasNew = opts.recheckAll || !since || msgs.some((m) => new Date(m.created_at ?? m.sent_at).getTime() > since);
+    if (msgs.length && hasNew) batch.push({ task: t, ref: `T${batch.length + 1}`, msgs });
+    else if (msgs.length) {
+      log.push({ title: t.title, candidates: msgs.length, verdict: "no new mail since last check" });
+      await db.from("tasks").update({ reconciled_at: new Date().toISOString() }).eq("id", t.id);
+    } else {
       log.push({ title: t.title, candidates: 0, verdict: "no later mail" });
       await db.from("tasks").update({ reconciled_at: new Date().toISOString() }).eq("id", t.id);
     }

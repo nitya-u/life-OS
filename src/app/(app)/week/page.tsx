@@ -1,5 +1,6 @@
 import { Suspense } from "react";
 import Link from "next/link";
+import { io } from "next/cache";
 import { Loading } from "@/components/Loading";
 import { PageHeader, Section } from "@/components/ui/Page";
 import { Submit } from "@/components/ui/Submit";
@@ -68,6 +69,7 @@ const PX = 44; // per hour
 
 async function WeekContent({ searchParams }: PageProps<"/week">) {
   const sp = await searchParams;
+  await io();
   const thisWeek = weekStartIST();
   const weekStart = sp.w === "next" ? addDays(thisWeek, 7) : thisWeek;
   const d = await db();
