@@ -45,3 +45,10 @@ Server side: `src/lib/widget/` and `src/app/api/widget/` in the web app, plus th
 ## Updating
 
 `git pull`, then `xcodegen` again if files were added, then Run. Builds signed with a paid developer account stay installed for a year.
+
+
+## Xcode Cloud (no Mac needed for updates)
+
+`ci_scripts/ci_post_clone.sh` generates the Xcode project in Apple's cloud (XcodeGen) and gives each cloud build
+its own build number (Xcode Cloud's number + 100). The Xcode Cloud workflow archives on changes to `main` under `ios/`
+and sends the build to TestFlight internal testing, so the phone just offers an update.
