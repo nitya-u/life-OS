@@ -10,7 +10,7 @@ import { searchEverything } from "../search-index";
 
 const PrescreenSchema = z.object({
   needs_full_read: z.boolean().describe("True if this email could create a task for Nitya, update or finish one of the listed open tasks, or needs a reply from him. False only when it is plainly none of those."),
-  reason: z.string().describe("A few words on why."),
+  reason: z.string().describe("Why, in under 15 words."),
 });
 
 const PRESCREEN_SYSTEM = `You screen email for Nitya, who runs several businesses. Decide whether the NEW messages in this thread need a careful read.
@@ -23,7 +23,8 @@ async function prescreenVerdict(thread: string) {
   try {
     const r = await claude("email-prescreen").beta.messages.parse({
       model: "claude-haiku-5-5",
-      max_tokens: 300,
+      // Room to spare: at 300 the answer was cut mid-JSON on 3 of the first 7 mails (9 Dec).
+      max_tokens: 2000,
       output_config: { format: betaZodOutputFormat(PrescreenSchema) },
       system: PRESCREEN_SYSTEM,
       messages: [{ role: "user", content: thread }],
