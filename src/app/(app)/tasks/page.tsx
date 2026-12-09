@@ -7,12 +7,16 @@ import { Submit } from "@/components/ui/Submit";
 import { OpenMartha } from "@/components/martha/OpenMartha";
 import { TaskChat } from "@/components/life/TaskChat";
 import { TaskClear } from "@/components/life/TaskClear";
+import { SuggestionList } from "@/components/life/blocks";
+import { suggestions } from "@/lib/life/data";
+import { horizonOf } from "@/lib/life/horizon";
+import { CalendarRail } from "./calendar";
 import { serverClient } from "@/lib/supabase/server";
 import { fmtDay } from "@/lib/time";
 import { nowMs, since } from "@/lib/life/format";
 import { REPLY_WINDOW_DAYS } from "@/lib/life/replies-rules";
 import { acceptTask, completeTask, reopenTask } from "../actions";
-import { delegateTo, takeBack } from "../life-actions";
+import { delegateTo, movePriority, pushToTomorrow, refreshSuggestions, takeBack } from "../life-actions";
 import { markReplied, noReplyNeeded, putBackReply, refreshTasks } from "./actions";
 
 type Tab = "sort" | "mine" | "team" | "replies" | "closed";
@@ -55,14 +59,17 @@ type Row = {
   last_update_by: string | null;
   last_update_at: string | null;
   synced_at: string | null;
-  businesses: { name: string } | null;
+  horizon: string | null;
+  blocked_on: string | null;
+  blocking_others: boolean;
+  businesses: { name: string; slug: string } | null;
   assignee: { name: string } | null;
   suggested: { id: string; name: string } | null;
   threads: { id: string; subject: string | null; source: string; last_message_at: string | null; connected_accounts: { external_account_id: string } | null } | null;
 };
 
 const COLS =
-  "id, title, details, status, priority, due_at, owner, source, external_url, source_quote, created_at, completed_at, updated_at, closed_by, closed_reason, sync_error, synced_at, last_update_text, last_update_by, last_update_at, businesses(name), assignee:people!tasks_assignee_id_fkey(name), suggested:people!tasks_suggested_delegate_id_fkey(id, name), threads(id, subject, source, last_message_at, connected_accounts(external_account_id))";
+  "id, title, details, status, priority, due_at, owner, source, external_url, source_quote, created_at, completed_at, updated_at, closed_by, closed_reason, sync_error, synced_at, last_update_text, last_update_by, last_update_at, horizon, blocked_on, blocking_others, businesses(name, slug), assignee:people!tasks_assignee_id_fkey(name), suggested:people!tasks_suggested_delegate_id_fkey(id, name), threads(id, subject, source, last_message_at, connected_accounts(external_account_id))";
 
 function srcOf(t: Row): Exclude<Src, "all"> {
   if (t.source === "clickup") return "clickup";
@@ -82,21 +89,31 @@ async function TasksContent({ searchParams }: { searchParams: PageProps<"/tasks"
   const tab = (TABS.some((t) => t.key === sp.tab) ? sp.tab : "mine") as Tab;
   const src = (SOURCES.some((s) => s.key === sp.src) ? sp.src : "all") as Src;
   const showOld = sp.all === "1";
+  const biz = typeof sp.biz === "string" ? sp.biz : null;
+  const cal = sp.cal === "week" ? "week" : "day";
+  const plateAll = sp.plate === "all";
   await io();
   const now = nowMs();
   const db = await serverClient();
   const weekAgo = new Date(now - 7 * DAY).toISOString();
 
-  const [{ data: open }, { data: closed }, { data: replies }, { data: cleared }, { data: people }] = await Promise.all([
+  const [{ data: open }, { data: closed }, { data: replies }, { data: cleared }, { data: people }, { data: bizRows }] = await Promise.all([
     db.from("tasks").select(COLS).in("status", ["inbox", "todo", "doing", "waiting"]).order("priority").order("due_at", { ascending: true, nullsFirst: false }).limit(500),
     db.from("tasks").select(COLS).in("status", ["done", "dropped"]).or(`completed_at.gte.${weekAgo},and(completed_at.is.null,updated_at.gte.${weekAgo})`).order("updated_at", { ascending: false }).limit(150),
     db.from("threads").select("id, subject, summary, source, last_message_at, businesses(name), connected_accounts(external_account_id)").eq("status", "needs_reply").order("last_message_at", { ascending: false }).limit(60),
     db.from("threads").select("id, subject, reply_settled_reason, reply_settled_at").not("reply_settled_at", "is", null).gte("reply_settled_at", weekAgo).order("reply_settled_at", { ascending: false }).limit(25),
     db.from("people").select("id, name").eq("is_team", true).eq("can_delegate_to", true).order("name"),
+    db.from("businesses").select("id, slug, name, focus").eq("active", true).neq("slug", "personal").order("priority", { ascending: true, nullsFirst: false }).order("name"),
   ]);
   const team = (people ?? []) as { id: string; name: string }[];
   const rahela = team.find((p) => /^rahela/i.test(p.name)) ?? null;
-  const all = (open ?? []) as unknown as Row[];
+  const allBiz = (open ?? []) as unknown as Row[];
+  // Business chips replace the Priorities and business pages (Nitya, 9 Dec): click one to see only its work.
+  const businesses = (bizRows ?? []) as { id: string; slug: string; name: string; focus: string | null }[];
+  const personal = { id: "personal", slug: "personal", name: "Personal", focus: null as string | null };
+  const chips = [...businesses, personal].map((b) => ({ ...b, n: allBiz.filter((t) => (t.businesses?.slug ?? "personal") === b.slug && t.status !== "waiting" && t.owner !== "delegate").length }));
+  const all = biz ? allBiz.filter((t) => (t.businesses?.slug ?? "personal") === biz) : allBiz;
+  const bizOn = biz ? chips.find((c) => c.slug === biz) ?? null : null;
 
   // To sort: recent asks for Nitya. "Track X's work" items and anything older than the window
   // stay out unless he asks to see them; most of those were settled before Haven saw them.
@@ -105,16 +122,21 @@ async function TasksContent({ searchParams }: { searchParams: PageProps<"/tasks"
   const sortRows = showOld ? sortAll : sortAll.filter(fresh);
   const hiddenSort = sortAll.length - sortRows.length;
   const mine = all.filter((t) => (t.status === "todo" || t.status === "doing") && t.owner === "me");
+  // The phone shows only today's work on your plate unless asked for the rest (Nitya, 9 Dec).
+  const todayIds = new Set(mine.filter((t) => horizonOf(t, now).horizon === "today").map((t) => t.id));
   const teamRows = all.filter((t) => t.status === "waiting" || (t.status !== "inbox" && t.owner === "delegate"));
   const closedRows = (closed ?? []) as unknown as Row[];
 
   const bySrc = (rows: Row[]) => (src === "all" ? rows : rows.filter((t) => srcOf(t) === src));
   const counts: Record<Tab, number> = { sort: sortRows.length, mine: mine.length, team: teamRows.length, replies: replies?.length ?? 0, closed: closedRows.length };
   const rows = bySrc({ sort: sortRows, mine, team: teamRows, closed: closedRows, replies: [] as Row[] }[tab]);
-  const href = (p: Partial<{ tab: Tab; src: Src; all: string }>) => {
-    const q = new URLSearchParams({ tab: p.tab ?? tab, ...(p.src ?? src) !== "all" ? { src: p.src ?? src } : {}, ...(p.all ? { all: p.all } : {}) });
+  const href = (p: Partial<{ tab: Tab; src: Src; all: string; biz: string; cal: string; plate: string }>) => {
+    const b = p.biz !== undefined ? p.biz : biz;
+    const c = p.cal ?? cal;
+    const q = new URLSearchParams({ tab: p.tab ?? tab, ...((p.src ?? src) !== "all" ? { src: p.src ?? src } : {}), ...(p.all ? { all: p.all } : {}), ...(b ? { biz: b } : {}), ...(c === "week" ? { cal: c } : {}), ...(p.plate ? { plate: p.plate } : {}) });
     return `/tasks?${q}`;
   };
+  const sugg = tab === "team" ? await suggestions(db, 10) : [];
   const pendingPush = all.concat(closedRows).filter((t) => t.source === "clickup" && t.synced_at && new Date(t.updated_at).getTime() - new Date(t.synced_at).getTime() > 2000).length;
 
   return (
@@ -131,15 +153,65 @@ async function TasksContent({ searchParams }: { searchParams: PageProps<"/tasks"
         }
       />
 
+      {/* Business priority (was the Priorities page): chips in your order, click to filter. Desktop only. */}
+      <div className="mb-3 hidden flex-wrap items-center gap-1.5 lg:flex" aria-label="Businesses in priority order">
+        <span className="label mr-1">Priority</span>
+        <Link href={href({ biz: "" })} className={`chip ${!biz ? "bg-ink text-bg" : "hover:text-ink"}`}>
+          All
+        </Link>
+        {chips.map((c, i) => (
+          <Link key={c.slug} href={href({ biz: c.slug })} className={`chip ${biz === c.slug ? "bg-ink text-bg" : "hover:text-ink"}`}>
+            {c.slug !== "personal" && <span className="opacity-60">{i + 1}</span>} {c.name} <span className="tabular-nums opacity-60">{c.n}</span>
+          </Link>
+        ))}
+        <details className="relative">
+          <summary className="chip cursor-pointer list-none text-muted hover:text-ink [&::-webkit-details-marker]:hidden">Reorder</summary>
+          <ol className="card absolute left-0 top-8 z-20 w-72 space-y-0.5 p-2 shadow-lg">
+            {businesses.map((b, i) => (
+              <li key={b.slug} className="flex items-center gap-1 text-sm">
+                <span className="w-5 text-right text-xs tabular-nums text-muted">{i + 1}</span>
+                <span className="min-w-0 flex-1 truncate">{b.name}</span>
+                <form action={movePriority.bind(null, b.slug, -1)}>
+                  <button aria-label={`Move ${b.name} up`} className="btn-quiet btn-sm" disabled={i === 0}>
+                    ↑
+                  </button>
+                </form>
+                <form action={movePriority.bind(null, b.slug, 1)}>
+                  <button aria-label={`Move ${b.name} down`} className="btn-quiet btn-sm" disabled={i === businesses.length - 1}>
+                    ↓
+                  </button>
+                </form>
+              </li>
+            ))}
+          </ol>
+        </details>
+        <OpenMartha className="chip text-muted hover:text-ink" mode="recalibrate" prompt="Here's what's changed: ">
+          Tell Martha what&apos;s changing
+        </OpenMartha>
+      </div>
+      {bizOn?.focus && <p className="mb-3 hidden text-sm text-muted lg:block">Focus for {bizOn.name}: {bizOn.focus}</p>}
+
+      <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_380px] 2xl:grid-cols-[minmax(0,1fr)_440px]">
+      <div className="min-w-0">
       <nav className="-mx-1 mb-3 flex gap-1 overflow-x-auto px-1 pb-1" aria-label="Task views">
         {TABS.map((t) => (
-          <Link key={t.key} href={href({ tab: t.key, all: "" })} className={`btn-sm shrink-0 rounded-md px-2.5 py-1 text-sm ${tab === t.key ? "bg-ink text-bg" : "border border-line text-muted hover:text-ink"}`} aria-current={tab === t.key ? "page" : undefined}>
-            {t.label} <span className="tabular-nums opacity-70">{counts[t.key]}</span>
+          <Link key={t.key} href={href({ tab: t.key, all: "" })} className={`btn-sm shrink-0 rounded-md px-2.5 py-1 text-sm ${t.key === "closed" ? "max-lg:hidden" : ""} ${tab === t.key ? "bg-ink text-bg" : "border border-line text-muted hover:text-ink"}`} aria-current={tab === t.key ? "page" : undefined}>
+            {t.key === "mine" ? (
+              <>
+                <span className="lg:hidden">Today</span>
+                <span className="max-lg:hidden">{t.label}</span> <span className="tabular-nums opacity-70 lg:hidden">{todayIds.size}</span>
+                <span className="tabular-nums opacity-70 max-lg:hidden">{counts.mine}</span>
+              </>
+            ) : (
+              <>
+                {t.key === "replies" ? <><span className="lg:hidden">Replies</span><span className="max-lg:hidden">{t.label}</span></> : t.key === "team" ? <><span className="lg:hidden">Team</span><span className="max-lg:hidden">{t.label}</span></> : t.label} <span className="tabular-nums opacity-70">{counts[t.key]}</span>
+              </>
+            )}
           </Link>
         ))}
       </nav>
       {tab !== "replies" && (
-        <div className="mb-3 flex flex-wrap gap-1" aria-label="Filter by where it came from">
+        <div className="mb-3 hidden flex-wrap gap-1 lg:flex" aria-label="Filter by where it came from">
           {SOURCES.map((s) => (
             <Link key={s.key} href={href({ src: s.key })} className={`chip ${src === s.key ? "bg-ink text-bg" : "hover:text-ink"}`}>
               {s.label}
@@ -147,7 +219,7 @@ async function TasksContent({ searchParams }: { searchParams: PageProps<"/tasks"
           ))}
         </div>
       )}
-      <p className="mb-3 text-sm text-muted">
+      <p className="mb-3 text-sm text-muted max-lg:text-xs">
         {TABS.find((t) => t.key === tab)!.hint}
         {pendingPush > 0 && tab !== "replies" ? ` ${pendingPush} change${pendingPush === 1 ? " is" : "s are"} on the way to ClickUp (a few seconds, at most 10 minutes).` : ""}
       </p>
@@ -210,15 +282,39 @@ async function TasksContent({ searchParams }: { searchParams: PageProps<"/tasks"
           </Section>
         </div>
       ) : (
+        <>
+        {tab === "team" && (
+          <Section
+            title={`Martha suggests handing off · ${sugg.length}`}
+            className="mb-4"
+            right={
+              <form action={refreshSuggestions}>
+                <Submit className="btn-quiet btn-sm" pending="Looking…">
+                  Find more
+                </Submit>
+              </form>
+            }
+          >
+            <SuggestionList items={sugg} empty="Nothing to suggest right now. Martha looks again as new work comes in." />
+          </Section>
+        )}
         <Section>
           {rows.length ? (
             <ul className="divide-y divide-line">
               {rows.map((t) => (
-                <TaskRow key={t.id} t={t} tab={tab} team={team} rahela={rahela} now={now} />
+                <TaskRow key={t.id} t={t} tab={tab} team={team} rahela={rahela} now={now} phoneHidden={tab === "mine" && !plateAll && !todayIds.has(t.id)} />
               ))}
             </ul>
           ) : (
             <Empty>{tab === "sort" ? "Nothing new to sort." : tab === "mine" ? "Nothing on your plate here." : tab === "team" ? "Nothing handed off right now." : "Nothing closed this week."}</Empty>
+          )}
+          {tab === "mine" && !plateAll && rows.length > todayIds.size && (
+            <p className="pt-3 text-center text-xs text-muted lg:hidden">
+              {todayIds.size === 0 ? "Nothing marked for today. " : ""}
+              <Link href={href({ plate: "all" })} className="underline">
+                Show all {rows.length} on your plate
+              </Link>
+            </p>
           )}
           {tab === "sort" && hiddenSort > 0 && (
             <p className="mt-3 border-t border-line pt-3 text-xs text-muted">
@@ -233,12 +329,21 @@ async function TasksContent({ searchParams }: { searchParams: PageProps<"/tasks"
             </p>
           )}
         </Section>
+        </>
       )}
+      </div>
+      {/* The calendar beside the list (was the Today and Week plan pages). Desktop only. */}
+      <aside className="hidden min-w-0 lg:block">
+        <Suspense fallback={<div className="card h-96" />}>
+          <CalendarRail view={cal} href={(c) => href({ cal: c })} />
+        </Suspense>
+      </aside>
+      </div>
     </>
   );
 }
 
-function TaskRow({ t, tab, team, rahela, now }: { t: Row; tab: Tab; team: { id: string; name: string }[]; rahela: { id: string; name: string } | null; now: number }) {
+function TaskRow({ t, tab, team, rahela, now, phoneHidden = false }: { t: Row; tab: Tab; team: { id: string; name: string }[]; rahela: { id: string; name: string } | null; now: number; phoneHidden?: boolean }) {
   const s = srcOf(t);
   const overdue = t.due_at && new Date(t.due_at).getTime() < now && tab !== "closed";
   const meta = [
@@ -251,7 +356,7 @@ function TaskRow({ t, tab, team, rahela, now }: { t: Row; tab: Tab; team: { id: 
   ].filter(Boolean);
 
   return (
-    <li className="py-3 first:pt-0">
+    <li className={`py-3 first:pt-0 ${phoneHidden ? "max-lg:hidden" : ""}`}>
       <div className="flex items-start gap-2">
         <span className={`chip mt-0.5 shrink-0 ${t.priority === 1 ? "text-red-400" : ""}`} title={`Priority ${t.priority}`}>
           P{t.priority}
@@ -311,6 +416,11 @@ function TaskRow({ t, tab, team, rahela, now }: { t: Row; tab: Tab; team: { id: 
             <form action={completeTask.bind(null, t.id)}>
               <button className={tab === "sort" ? "btn-quiet btn-sm" : "btn btn-sm"}>{tab === "sort" ? "Done already" : "Done"}</button>
             </form>
+            {tab === "mine" && (
+              <form action={pushToTomorrow.bind(null, t.id)}>
+                <button className="btn-quiet btn-sm">Tomorrow</button>
+              </form>
+            )}
             <HandOff t={t} team={team} rahela={rahela} />
             <TaskClear taskId={t.id} title={t.title} />
             <TaskChat taskId={t.id} />

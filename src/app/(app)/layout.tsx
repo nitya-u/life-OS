@@ -16,8 +16,8 @@ export default function AppLayout({ children }: LayoutProps<"/">) {
           <Link href="/" className="flex items-center gap-2 text-sm font-semibold">
             <Logo size={17} /> Haven
           </Link>
-          <Link href="/settings" aria-label="Settings" className="text-muted">
-            <Icon.settings size={18} />
+          <Link href="/more" aria-label="More: Home, Goals, Documents, Settings" className="text-muted">
+            <Icon.more size={20} />
           </Link>
         </header>
         <main className="mx-auto w-full max-w-6xl has-[.wide-page]:lg:max-w-[min(100%,2200px)] px-4 pb-28 pt-5 md:px-8 lg:pb-12 lg:pt-8">{children}</main>

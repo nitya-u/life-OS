@@ -2,24 +2,13 @@ import Link from "next/link";
 import { PageHeader } from "@/components/ui/Page";
 import { Icon } from "@/components/ui/icons";
 
+// The phone carries only Tasks, Health, Money and Life (Nitya, 9 Dec). Everything else is one tap away here.
 const GROUPS: { title: string; items: { href: string; label: string; sub: string; icon: keyof typeof Icon }[] }[] = [
   {
-    title: "Plan",
+    title: "",
     items: [
-      { href: "/week", label: "Week plan", sub: "Martha's draft and your calendar", icon: "week" },
+      { href: "/", label: "Home", sub: "The full dashboard", icon: "home" },
       { href: "/goals", label: "Goals", sub: "Compass, areas and quests", icon: "goals" },
-      { href: "/delegate", label: "Delegate", sub: "What to hand off, and to whom", icon: "delegate" },
-      { href: "/priorities", label: "Priorities", sub: "Rank businesses, explain changes", icon: "building" },
-      { href: "/tasks", label: "Tasks", sub: "ClickUp, email and Slack in one list", icon: "inbox" },
-    ],
-  },
-  {
-    title: "Life",
-    items: [
-      { href: "/health", label: "Health", sub: "Recovery, food and workouts", icon: "health" },
-      { href: "/money", label: "Money", sub: "Personal and household", icon: "money" },
-      { href: "/household", label: "Household", sub: "Shared records and requests", icon: "home2" },
-      { href: "/journal", label: "Journal", sub: "Today's entry and notes", icon: "journal" },
       { href: "/martha", label: "What Martha knows", sub: "Teach her your habits", icon: "brain" },
       { href: "/vault", label: "Documents", sub: "ID documents, kept in Notion", icon: "lock" },
     ],
