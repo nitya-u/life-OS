@@ -17,8 +17,8 @@ export const env = {
   claudeModel: () => process.env.MARTHA_MODEL || "claude-sonnet-5-5",
   /** Strategic thinking: the chat's Opus toggle, the week plan and statement audits. */
   deepModel: () => process.env.CLAUDE_DEEP_MODEL || process.env.CLAUDE_MODEL || "claude-opus-5-5",
-  /** Reading email into tasks: high volume, so the everyday model unless overridden. */
-  emailModel: () => process.env.EMAIL_MODEL || process.env.MARTHA_MODEL || "claude-sonnet-5-5",
+  /** Reading email into tasks. Nitya (9 Dec) kept this on Opus: task capture quality matters most. */
+  emailModel: () => process.env.EMAIL_MODEL || process.env.CLAUDE_DEEP_MODEL || process.env.CLAUDE_MODEL || "claude-opus-5-5",
   /** Phone calls need a fast first word; Sonnet answers much sooner than Opus. */
   voiceModel: () => process.env.VOICE_MODEL || "claude-sonnet-5-5",
   googleClientId: () => required("GOOGLE_CLIENT_ID"),
