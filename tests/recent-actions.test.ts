@@ -1,7 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 vi.mock("server-only", () => ({}));
 import { formatActions } from "@/lib/brain/recent-actions";
-import { stripIntro } from "@/lib/brain/action-tools";
 
 describe("recent actions", () => {
   it("lists only the last 24 hours, in IST", () => {
@@ -10,12 +9,5 @@ describe("recent actions", () => {
     expect(out).toContain("16:10: Phoned Paavan");
     expect(out).not.toContain("old");
     expect(formatActions([], now)).toBe("");
-  });
-});
-
-describe("call opening", () => {
-  it("doesn't introduce Martha twice", () => {
-    expect(stripIntro("Hi Paavan, this is Martha calling for Nitya. He's running 10 minutes late.")).toBe("He's running 10 minutes late.");
-    expect(stripIntro("He's running 10 minutes late.")).toBe("He's running 10 minutes late.");
   });
 });

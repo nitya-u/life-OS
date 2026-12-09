@@ -10,7 +10,7 @@ import type { Via } from "../vault/vault";
 const toolName = (t: Anthropic.Beta.BetaToolUnion) => ("name" in t ? t.name : "");
 const LIFE_NAMES = new Set(LIFE_TOOLS.map(toolName));
 
-const STRICT_KEEP = new Set(["draft_message", "send_draft", "calendar_change", "call_person", "delegate_task", "vault_save"]);
+const STRICT_KEEP = new Set(["draft_message", "send_draft", "calendar_change", "delegate_task", "vault_save"]);
 
 /**
  * Every tool Martha has. Life tools win on a name clash (delegate_task), because they

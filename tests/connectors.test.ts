@@ -8,7 +8,6 @@ import { parseGeminiTitle } from "../src/lib/meetings/gemini";
 import { buildRawEmail, whatsappLink } from "../src/lib/outbound/send";
 import { sha256, isAllowedRedirect } from "../src/lib/mcp/oauth";
 import { signConnectorState, verifyConnectorState, hmacHex, safeEqual } from "../src/lib/connectors/store";
-import { toMarthaHistory } from "../src/lib/voice/history";
 import { plain, paragraphs } from "../src/lib/notion/client";
 import { pageTitle, propertyLines, blockLine } from "../src/lib/notion/index-all";
 
@@ -107,22 +106,6 @@ describe("Connector state and signatures", () => {
   });
 });
 
-describe("Voice history", () => {
-  it("drops system prompts and merges same-role turns", () => {
-    const h = toMarthaHistory([
-      { role: "system", content: "ignored" },
-      { role: "assistant", content: "Hi Nitya" },
-      { role: "user", content: "What's on" },
-      { role: "user", content: [{ type: "text", text: "today?" }] },
-    ]);
-    expect(h).toEqual([
-      { role: "user", content: "(call connected)" },
-      { role: "assistant", content: "Hi Nitya" },
-      { role: "user", content: "What's on\ntoday?" },
-    ]);
-  });
-});
-
 describe("Notion helpers", () => {
   it("reads plain text from properties", () => {
     expect(plain({ type: "title", title: [{ plain_text: "Mum" }, { plain_text: "'s birthday" }] })).toBe("Mum's birthday");
@@ -136,57 +119,14 @@ describe("Notion helpers", () => {
   });
 });
 
-import { voiceCallerAllowed } from "../src/lib/voice/history";
-describe("voice caller check", () => {
-  const sys = (caller: string, called: string) => [{ role: "system" as const, content: `Caller: ${caller}\nCalled: ${called}` }];
-  const me = "+919812345678";
-  it("allows Nitya calling in", () => expect(voiceCallerAllowed(sys("+919812345678", "+15551234567"), me)).toBe(true));
-  it("allows Martha calling Nitya", () => expect(voiceCallerAllowed(sys("+15551234567", "09812345678"), me)).toBe(true));
-  it("refuses strangers", () => expect(voiceCallerAllowed(sys("+14155550000", "+15551234567"), me)).toBe(false));
-  it("allows in-app voice with no numbers", () => expect(voiceCallerAllowed(sys("None", ""), me)).toBe(true));
-  it("refuses when the agent prompt lacks the lines", () => expect(voiceCallerAllowed([{ role: "system", content: "hi" }], me)).toBe(false));
-});
-
-import { passphraseState } from "../src/lib/voice/history";
-describe("voice passphrase", () => {
-  const u = (t: string) => ({ role: "user" as const, content: t });
-  it("asks first", () => expect(passphraseState([], "blue mango")).toBe("ask"));
-  it("accepts the phrase spoken loosely", () => expect(passphraseState([u("hi"), u("It's Blue, mango!")], "blue mango")).toBe("ok"));
-  it("refuses after three wrong answers", () => expect(passphraseState([u("a"), u("b"), u("c")], "blue mango")).toBe("refuse"));
-  it("needs whole words", () => expect(passphraseState([u("blue mangoes")], "blue mango")).toBe("ask"));
-});
-describe("voice passphrase, several phrases", () => {
-  const u = (t: string) => ({ role: "user" as const, content: t });
-  const p = "Hotel Alpha Victor Echo November|HAVEN";
-  it("accepts the NATO spelling", () => expect(passphraseState([u("Hotel, Alpha, Victor, Echo, November.")], p)).toBe("ok"));
-  it("accepts the word", () => expect(passphraseState([u("It's Haven.")], p)).toBe("ok"));
-  it("accepts it spelled out", () => expect(passphraseState([u("H. A. V. E. N.")], p)).toBe("ok"));
-  it("rejects something else", () => expect(passphraseState([u("heaven")], p)).toBe("ask"));
-});
 
 describe("voice actions", () => {
-  it("reads caller and called numbers from the agent prompt", async () => {
-    const { phoneLines, last10 } = await import("../src/lib/voice/history");
-    const msgs = [{ role: "system" as const, content: "You are Martha.\nCaller: +18446506866\nCalled: +91 98765 43210" }];
-    expect(phoneLines(msgs)).toEqual({ caller: "8446506866", called: "9876543210" });
-    expect(phoneLines([{ role: "system", content: "nothing" }])).toEqual({ caller: "", called: "" });
-    expect(last10("+91-98765-43210")).toBe("9876543210");
-  });
   it("converts IST wall-clock times", async () => {
     const { istInstant, istWall, ACTION_TOOLS } = await import("../src/lib/brain/action-tools");
     expect(istInstant("2026-12-08T16:30")).toBe("2026-12-08T11:00:00.000Z");
     expect(istWall("2026-12-08T11:00:00.000Z")).toBe("2026-12-08T16:30:00");
     expect(() => istInstant("tomorrow")).toThrow();
-    expect(ACTION_TOOLS.map((t) => ("name" in t ? t.name : ""))).toEqual(["send_draft", "calendar_change", "call_person"]);
-  });
-});
-
-describe("voice caller check", () => {
-  it("allows Nitya's number even when the agent prompt has only one of the two lines", async () => {
-    const { voiceCallerAllowed } = await import("../src/lib/voice/history");
-    expect(voiceCallerAllowed([{ role: "system", content: "Called: +91 99999 00066" }], "+919999900066")).toBe(true);
-    expect(voiceCallerAllowed([{ role: "system", content: "Called: +91 88888 00066" }], "+919999900066")).toBe(false);
-    expect(voiceCallerAllowed([{ role: "system", content: "no lines" }], "+919999900066")).toBe(false);
+    expect(ACTION_TOOLS.map((t) => ("name" in t ? t.name : ""))).toEqual(["send_draft", "calendar_change"]);
   });
 });
 
@@ -223,20 +163,6 @@ describe("notion workspace indexing", () => {
     expect(blockLine({ id: "3", type: "table_row", table_row: { cells: [[{ plain_text: "a" }], [{ plain_text: "b" }]] } })).toBe("a | b");
     expect(blockLine({ id: "4", type: "child_page", child_page: { title: "Health" } })).toBe("[Page: Health]");
     expect(blockLine({ id: "5", type: "divider", divider: {} })).toBe("");
-  });
-});
-
-describe("relay calls", () => {
-  it("puts the spoken opening back so Martha doesn't introduce herself twice", async () => {
-    const { relayHistory, openingOf } = await import("../src/lib/voice/relay");
-    const r = { name: "Aishwarya (Aishu)", message: "Dinner at 8?", at: 0 };
-    expect(openingOf(r)).toBe("Hi Aishu, this is Martha calling for Nitya. Dinner at 8?");
-    const h = relayHistory(r, [{ role: "user", content: "Hello? Who is this?" }]);
-    expect(h.map((t) => t.role)).toEqual(["user", "assistant", "user"]);
-    expect(h[1].content).toContain("Martha calling for Nitya");
-    const already = [{ role: "user" as const, content: "(call connected)" }, { role: "assistant" as const, content: "Hi" }, { role: "user" as const, content: "ok" }];
-    expect(relayHistory(r, already)).toBe(already);
-    expect(relayHistory(r, []).at(-1)).toEqual({ role: "user", content: "(silence)" });
   });
 });
 

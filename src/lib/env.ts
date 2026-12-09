@@ -22,7 +22,6 @@ export const env = {
   /** Reading email into tasks. Nitya (9 Dec) kept this on Opus: task capture quality matters most. */
   emailModel: () => process.env.EMAIL_MODEL || process.env.CLAUDE_DEEP_MODEL || process.env.CLAUDE_MODEL || "claude-opus-5-5",
   /** Phone calls need a fast first word; Sonnet answers much sooner than Opus. */
-  voiceModel: () => process.env.VOICE_MODEL || "claude-sonnet-5-5",
   googleClientId: () => required("GOOGLE_CLIENT_ID"),
   googleClientSecret: () => required("GOOGLE_CLIENT_SECRET"),
   gmailPubsubTopic: () => process.env.GMAIL_PUBSUB_TOPIC || null,
@@ -47,7 +46,6 @@ export const env = {
   slackClientId: () => required("SLACK_CLIENT_ID"),
   slackClientSecret: () => required("SLACK_CLIENT_SECRET"),
   slackSigningSecret: () => required("SLACK_SIGNING_SECRET"),
-  elevenLabsKey: () => process.env.ELEVENLABS_API_KEY?.trim() || null,
   voiceLlmSecret: () => required("VOICE_LLM_SECRET"),
   vaultEncryptionKey: () => process.env.VAULT_ENCRYPTION_KEY?.trim() || null,
   timezone: "Asia/Calcutta",
