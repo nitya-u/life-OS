@@ -4,15 +4,20 @@ import { Section } from "@/components/ui/Page";
 import { Icon } from "@/components/ui/icons";
 import { Bar } from "@/components/ui/Ring";
 import { OpenMartha } from "@/components/martha/OpenMartha";
-import { BalanceBars, QuestList, SuggestionList } from "@/components/life/blocks";
+import { BalanceBars, SuggestionList } from "@/components/life/blocks";
+import { IconAction, PopForm, WaterQuick } from "./quick";
+import { addWater, logMeal, undoWater } from "@/app/(app)/health/actions";
+import { captureExpense, captureNote, captureTask, captureWorkout, toggleQuestStep } from "@/app/(app)/life-actions";
+import { markReplied, noReplyNeeded } from "@/app/(app)/tasks/actions";
+import { payFixedNow } from "@/app/(app)/money/actions";
 import { Delta, Dial, RecoveryBars, SleepBars, Spark, StrainGauge, recoveryBand, sleepBand, strainWord, type VitalDay } from "@/components/health/Vitals";
 import { DayTimeline, type TimelineEntry } from "./DayTimeline";
 import { FocusBoard } from "./FocusBoard";
-import { Columns, Meter, SegmentBar, Stat, WaterGlasses } from "./viz";
+import { Columns, Meter, SegmentBar, Stat } from "./viz";
 import type { BusinessPulse, Quest, TaskItem, WaitingItem } from "@/lib/life/data";
 import type { Horizon, horizonOf } from "@/lib/life/horizon";
 import type { Lane } from "@/lib/life/lanes";
-import { fmtTime } from "@/lib/time";
+import { fmtDay, fmtTime } from "@/lib/time";
 import { money, since } from "@/lib/life/format";
 
 type Row = TaskItem & { h: ReturnType<typeof horizonOf> };
@@ -45,6 +50,7 @@ export type CommandCentreProps = {
     paidCount: number;
     dueCount: number;
     overdue: number;
+    dueSoon: { id: string; name: string; amount: number; currency: string; due: string; overdue: boolean }[];
     byCategory: [string, number][];
     goals: { id: string; name: string; target: number | string; saved: number | string | null; currency: string }[];
     invested: number;
@@ -75,6 +81,23 @@ function CardHead({ icon, title, right }: { icon: React.ReactNode; title: React.
     </div>
   );
 }
+const Acts = ({ children }: { children: React.ReactNode }) => <div className="flex items-center gap-0.5">{children}</div>;
+const ICON = 13;
+const TASK_FIELDS = [
+  { name: "title", placeholder: "What needs doing?", required: true },
+  { name: "due", placeholder: "Due", type: "date" as const },
+  { name: "priority", placeholder: "Priority", defaultValue: "2", options: [{ value: "1", label: "Urgent" }, { value: "2", label: "High" }, { value: "3", label: "Normal" }, { value: "4", label: "Low" }] },
+];
+const EXPENSE_FIELDS = [
+  { name: "amount", placeholder: "Amount (₹)", type: "number" as const, required: true },
+  { name: "merchant", placeholder: "Where / what" },
+  { name: "category", placeholder: "Category (Food, Travel…)" },
+];
+const MEAL_FIELDS = [{ name: "description", placeholder: "e.g. 2 rotis, dal, paneer sabzi", required: true }];
+const WORKOUT_FIELDS = [
+  { name: "kind", placeholder: "Gym, pickleball, walk…", required: true },
+  { name: "minutes", placeholder: "Minutes", type: "number" as const },
+];
 const more = (href: string, label: string) => (
   <Link href={href} className="text-xs text-muted hover:text-ink">
     {label} →
@@ -118,9 +141,16 @@ export function CommandCentre(p: CommandCentreProps) {
             {p.date} · {fmtTime(new Date(now).toISOString())}
           </p>
         </div>
-        <OpenMartha className="btn-quiet" prompt="What should I focus on right now?" send>
-          <Icon.spark size={15} /> What now?
-        </OpenMartha>
+        <div className="flex flex-wrap items-center gap-1.5">
+          <PopForm button="chip" label="Task" icon={<Icon.plus size={13} />} action={captureTask} fields={TASK_FIELDS} submit="Add task" />
+          <PopForm button="chip" label="Expense" icon={<Icon.money size={13} />} action={captureExpense} fields={EXPENSE_FIELDS} submit="Log expense" />
+          <PopForm button="chip" label="Meal" icon={<Icon.food size={13} />} action={logMeal} fields={MEAL_FIELDS} submit="Log meal" wide />
+          <PopForm button="chip" label="Workout" icon={<Icon.flame size={13} />} action={captureWorkout} fields={WORKOUT_FIELDS} submit="Log workout" />
+          <PopForm button="chip" label="Note" icon={<Icon.journal size={13} />} action={captureNote} fields={[{ name: "body", placeholder: "A thought, an idea from a call…", required: true }]} submit="Save note" wide />
+          <OpenMartha className="btn-quiet h-7 px-2 text-xs" prompt="What should I focus on right now?" send>
+            <Icon.spark size={13} /> What now?
+          </OpenMartha>
+        </div>
       </header>
 
       {!p.onboarded && (
@@ -163,12 +193,15 @@ export function CommandCentre(p: CommandCentreProps) {
               icon={<Icon.spark size={14} />}
               title="From Martha"
               right={
-                <form action={p.refreshBrief} className="flex items-center gap-2">
-                  <span className="text-[11px] text-faint">{p.briefRefreshing ? "Updating…" : asOf ? `as of ${fmtTime(asOf)}` : ""}</span>
-                  <button className="text-muted hover:text-ink" title="Rewrite for the rest of today" aria-label="Refresh Martha's brief">
-                    <Icon.today size={13} />
-                  </button>
-                </form>
+                <div className="flex items-center gap-1">
+                  <span className="mr-1 text-[11px] text-faint">{p.briefRefreshing ? "Updating…" : asOf ? `as of ${fmtTime(asOf)}` : ""}</span>
+                  <IconAction action={p.refreshBrief} label="Rewrite for the rest of today">
+                    <Icon.today size={ICON} />
+                  </IconAction>
+                  <OpenMartha className="grid h-6 w-6 place-items-center rounded-md text-muted hover:bg-hover hover:text-ink" prompt="About today's brief: " >
+                    <Icon.spark size={ICON} />
+                  </OpenMartha>
+                </div>
               }
             />
             {p.brief ? (
@@ -196,15 +229,48 @@ export function CommandCentre(p: CommandCentreProps) {
             )}
           </section>
         <section className="card bento 2xl:col-span-4">
-            <CardHead icon={<Icon.calendar size={14} />} title="Today" right={more("/week", "Week")} />
+            <CardHead
+              icon={<Icon.calendar size={14} />}
+              title="Today"
+              right={
+                <Acts>
+                  <OpenMartha className="grid h-6 w-6 place-items-center rounded-md text-muted hover:bg-hover hover:text-ink" prompt="Find me a free slot today for " >
+                    <Icon.clock size={ICON} />
+                  </OpenMartha>
+                  <OpenMartha className="grid h-6 w-6 place-items-center rounded-md text-muted hover:bg-hover hover:text-ink" prompt="Put this on my calendar: " >
+                    <Icon.plus size={ICON} />
+                  </OpenMartha>
+                  {more("/week", "Week")}
+                </Acts>
+              }
+            />
             <DayTimeline items={p.timeline} now={now} hourPx={40} />
           </section>
         <section className="card bento lg:col-span-2 2xl:col-span-5">
-            <CardHead icon={<Icon.check size={14} />} title="Your work, ranked" right={more("/tasks", "Tasks")} />
+            <CardHead
+              icon={<Icon.check size={14} />}
+              title="Your work, ranked"
+              right={
+                <Acts>
+                  <PopForm label="Add a task" icon={<Icon.plus size={ICON} />} action={captureTask} fields={TASK_FIELDS} submit="Add task" />
+                  {more("/tasks", "Tasks")}
+                </Acts>
+              }
+            />
             <FocusBoard groups={p.focus} now={now} />
           </section>
         <section className="card bento 2xl:col-span-3 2xl:row-span-2">
-            <CardHead icon={<Icon.health size={14} />} title="Body" right={more("/health", "Health")} />
+            <CardHead
+              icon={<Icon.health size={14} />}
+              title="Body"
+              right={
+                <Acts>
+                  <PopForm label="Log a meal (Martha estimates calories)" icon={<Icon.food size={ICON} />} action={logMeal} fields={MEAL_FIELDS} submit="Log meal" wide />
+                  <PopForm label="Log a workout" icon={<Icon.flame size={ICON} />} action={captureWorkout} fields={WORKOUT_FIELDS} submit="Log workout" />
+                  {more("/health", "Health")}
+                </Acts>
+              }
+            />
             <div className="flex items-center gap-4">
               <Dial value={th?.recovery_pct ?? null} color={band.color} size={92} stroke={8} unit="%" label="Recovery" caption={th ? "recovery" : vit.lastScored ? `yday ${vit.lastScored.recovery_pct}%` : "recovery"} />
               <div className="min-w-0 flex-1 space-y-2.5">
@@ -248,20 +314,12 @@ export function CommandCentre(p: CommandCentreProps) {
               <Spark days={p.health} pick={(x) => x.hrv_ms} width={260} height={26} unit=" ms" />
             </div>
             <div className="mt-3 border-t border-line pt-3">
-              <div className="mb-1.5 flex items-baseline justify-between text-xs">
-                <span className="inline-flex items-center gap-1.5 text-muted">
-                  <Icon.drop size={12} className="text-[var(--strain)]" /> Water
-                </span>
-                <span className="tabular-nums">
-                  {(p.food.waterMl / 1000).toFixed(1)} <span className="text-muted">/ {(p.food.waterGoal / 1000).toFixed(1)} L</span>
-                </span>
-              </div>
-              <WaterGlasses ml={p.food.waterMl} goalMl={p.food.waterGoal} />
+              <WaterQuick ml={p.food.waterMl} goalMl={p.food.waterGoal} add={addWater} undo={undoWater} />
             </div>
             <div className="mt-3 space-y-2">
               <Meter label="Calories" icon={<Icon.food size={12} />} value={p.food.kcal} target={p.food.kcalGoal} unit=" kcal" color="var(--goal)" pace={dayFrac} />
               <Meter label="Protein" icon={<Icon.flame size={12} />} value={p.food.protein} target={p.food.proteinGoal} unit=" g" color="var(--fitness)" pace={dayFrac} />
-              {!p.food.meals && <p className="text-[11px] text-faint">No meals logged today. Tell Martha what you ate.</p>}
+              {!p.food.meals && <p className="text-[11px] text-faint">No meals logged today. Use the meal icon above, or tell Martha.</p>}
             </div>
           </section>
         <section className="card bento 2xl:col-span-4">
@@ -271,11 +329,22 @@ export function CommandCentre(p: CommandCentreProps) {
                 {p.replies.slice(0, 6).map((r) => {
                   const days = r.since ? (now - new Date(r.since).getTime()) / 86_400_000 : 0;
                   return (
-                    <li key={r.id} className="flex items-center gap-3 border-t border-line py-2 first:border-0">
+                    <li key={r.id} className="group flex items-center gap-3 border-t border-line py-2 first:border-0">
                       <Link href={r.href} className="min-w-0 flex-1">
                         <p className="truncate text-[13px]">{r.title}</p>
                         <p className="truncate text-[11px] text-muted">{[r.who, r.business].filter(Boolean).join(" · ")}</p>
                       </Link>
+                      <Acts>
+                        <OpenMartha className="grid h-6 w-6 place-items-center rounded-md text-muted hover:bg-hover hover:text-ink" send prompt={`Draft my reply to "${r.title}"${r.who ? ` from ${r.who}` : ""}. Keep it short and in my voice, and reply to everyone on the thread.`}>
+                          <Icon.send size={ICON} />
+                        </OpenMartha>
+                        <IconAction action={markReplied.bind(null, r.id)} label="I've replied">
+                          <Icon.check size={ICON} />
+                        </IconAction>
+                        <IconAction action={noReplyNeeded.bind(null, r.id)} label="No reply needed">
+                          <Icon.x size={ICON} />
+                        </IconAction>
+                      </Acts>
                       <div className="w-20 shrink-0">
                         <Bar value={Math.min(100, (days / 5) * 100)} color={days > 2 ? "var(--warn)" : "var(--muted)"} />
                         <p className={`mt-0.5 text-right text-[10.5px] tabular-nums ${days > 2 ? "text-warn" : "text-muted"}`}>{since(r.since)}</p>
@@ -375,7 +444,16 @@ export function CommandCentre(p: CommandCentreProps) {
           </ul>
         </section>
         <section className="card bento 2xl:col-span-5">
-          <CardHead icon={<Icon.money size={14} />} title="Money this month" right={more("/money", "Money")} />
+          <CardHead
+            icon={<Icon.money size={14} />}
+            title="Money this month"
+            right={
+              <Acts>
+                <PopForm label="Log an expense" icon={<Icon.plus size={ICON} />} action={captureExpense} fields={EXPENSE_FIELDS} submit="Log expense" />
+                {more("/money", "Money")}
+              </Acts>
+            }
+          />
           <div className="grid grid-cols-3 gap-2">
             {(
               [
@@ -405,7 +483,21 @@ export function CommandCentre(p: CommandCentreProps) {
                   <span key={i} className="h-2 flex-1 rounded-sm" style={{ background: i < p.cash.paidCount ? "var(--good)" : i < p.cash.paidCount + p.cash.overdue ? "var(--warn)" : "var(--line)" }} />
                 ))}
               </div>
-              {p.cash.overdue > 0 && <p className="mt-1 text-[11px] text-warn">{p.cash.overdue} due now</p>}
+              {!!p.cash.dueSoon.length && (
+                <ul className="mt-2">
+                  {p.cash.dueSoon.slice(0, 4).map((r) => (
+                    <li key={r.id} className="flex items-center gap-2 py-0.5 text-[12px]">
+                      <span className={`h-1.5 w-1.5 shrink-0 rounded-full ${r.overdue ? "bg-warn" : "bg-faint"}`} />
+                      <span className="min-w-0 flex-1 truncate">{r.name}</span>
+                      <span className={`tabular-nums text-[11px] ${r.overdue ? "text-warn" : "text-muted"}`}>{r.overdue ? "due" : fmtDay(`${r.due}T12:00:00+05:30`)}</span>
+                      <span className="w-16 text-right tabular-nums">{money(r.amount, r.currency, true)}</span>
+                      <IconAction action={payFixedNow.bind(null, r.id)} label={`Mark ${r.name} paid`}>
+                        <Icon.check size={ICON} />
+                      </IconAction>
+                    </li>
+                  ))}
+                </ul>
+              )}
             </div>
           )}
           {!!p.cash.byCategory.length && (
@@ -468,7 +560,43 @@ export function CommandCentre(p: CommandCentreProps) {
         </section>
         <section className="card bento 2xl:col-span-5">
           <CardHead icon={<Icon.goals size={14} />} title="Quests" right={more("/goals", "Goals")} />
-          <QuestList quests={p.quests} />
+          {p.quests.length ? (
+            <ul className="space-y-3">
+              {p.quests.map((q) => {
+                const steps = Array.isArray(q.plan) ? q.plan : [];
+                const doneSteps = steps.filter((x) => x.done).length;
+                const pct = q.progress || (steps.length ? Math.round((doneSteps / steps.length) * 100) : 0);
+                return (
+                  <li key={q.id} className={`lane-${q.lane}`}>
+                    <div className="flex items-center justify-between gap-2 text-[13px]">
+                      <Link href={`/goals#q-${q.id}`} className="inline-flex min-w-0 items-center gap-2 hover:underline">
+                        <span className="dot lane-dot" />
+                        <span className="truncate">{q.title}</span>
+                      </Link>
+                      <span className="shrink-0 text-[11px] tabular-nums text-muted">
+                        {steps.length ? `${doneSteps}/${steps.length} steps · ` : ""}
+                        {pct}%
+                      </span>
+                    </div>
+                    {steps.length ? (
+                      <div className="mt-1.5 flex gap-[3px]">
+                        {steps.map((x, i) => (
+                          <form key={i} action={toggleQuestStep.bind(null, q.id, i)} className="flex-1">
+                            <button title={`${x.done ? "Done" : "Mark done"}: ${x.step}`} className="block h-2 w-full rounded-full transition-opacity hover:opacity-70" style={{ background: x.done ? "var(--lane)" : "var(--line)" }} />
+                          </form>
+                        ))}
+                      </div>
+                    ) : (
+                      <Bar value={pct} color="var(--lane)" className="mt-1.5" />
+                    )}
+                  </li>
+                );
+              })}
+              <li className="text-[11px] text-faint">Tap a step to tick it off.</li>
+            </ul>
+          ) : (
+            <p className="text-sm text-muted">No quests yet. Martha will help you set 3 to 5 goals for the next 90 days.</p>
+          )}
           {p.requests.length > 0 && (
             <div className="mt-4 border-t border-line pt-3">
               <p className="mb-1 text-xs font-medium text-muted">From Aishu</p>

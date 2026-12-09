@@ -24,7 +24,10 @@ const photoOf = (f: FormData, k: string) => {
   const file = f.get(k);
   return file instanceof File && file.size > 0 ? file : null;
 };
-const done = () => revalidatePath("/health");
+const done = () => {
+  revalidatePath("/health");
+  revalidatePath("/");
+};
 
 export async function addWater(ml: number) {
   const db = await owner();

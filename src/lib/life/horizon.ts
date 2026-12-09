@@ -49,9 +49,8 @@ export function horizonOf(t: HorizonInput, now = Date.now()): { horizon: Horizon
   if (due == null && age > 45) return { horizon: "long", auto: true, why: `Open ${Math.round(age)} days` };
 
   const dueToday = due != null && istDay(due) <= istDay(now);
-  const dueSoon = due != null && due - now < 1.5 * DAY;
   if (dueToday && (t.priority <= 2 || t.blocking_others)) return { horizon: "today", auto: true, why: overdueDays && overdueDays > 1 ? `Overdue ${Math.round(overdueDays)}d` : "Due today" };
-  if (SAME_DAY.test(t.title) && (t.priority <= 1 || t.blocking_others) && (due == null || dueSoon)) return { horizon: "today", auto: true, why: "Client-facing, should go out today" };
+  if (SAME_DAY.test(t.title) && (t.priority <= 1 || t.blocking_others) && (due == null || dueToday)) return { horizon: "today", auto: true, why: "Client-facing, should go out today" };
   if (LONG_RUN.test(t.title) && (due == null || due - now > 3 * DAY || (overdueDays ?? 0) > 7)) return { horizon: "long", auto: true, why: "Runs over several days" };
   return { horizon: "week", auto: true, why: due != null ? "Due this week or later" : "Normal" };
 }

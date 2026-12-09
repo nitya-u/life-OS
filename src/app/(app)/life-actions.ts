@@ -449,6 +449,18 @@ export async function setTaskHorizon(taskId: string, horizon: string, form?: For
   done("/", "/tasks", "/today");
 }
 
+/** "Not today": due tomorrow evening (IST), and drop a manual Today ranking so it falls back to This week. */
+export async function pushToTomorrow(taskId: string) {
+  const d = await db();
+  const tomorrow = new Date(Date.now() + 86_400_000 + 5.5 * 3_600_000).toISOString().slice(0, 10);
+  const { data } = await d.from("tasks").select("horizon").eq("id", taskId).maybeSingle();
+  await d
+    .from("tasks")
+    .update({ due_at: new Date(`${tomorrow}T18:00:00+05:30`).toISOString(), ...(data?.horizon === "today" ? { horizon: null, horizon_set_at: new Date().toISOString() } : {}) })
+    .eq("id", taskId);
+  done("/", "/tasks", "/today");
+}
+
 export async function refreshBriefNow() {
   await db();
   await writeBrief({ syncWhoop: false });

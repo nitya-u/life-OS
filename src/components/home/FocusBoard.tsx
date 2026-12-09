@@ -4,6 +4,8 @@ import { setTaskHorizon } from "@/app/(app)/life-actions";
 import { Icon } from "@/components/ui/icons";
 import { OpenMartha } from "@/components/martha/OpenMartha";
 import { HorizonTabs } from "./HorizonTabs";
+import { IconAction } from "./quick";
+import { pushToTomorrow } from "@/app/(app)/life-actions";
 import { HORIZON_LABEL, horizonOf, type Horizon } from "@/lib/life/horizon";
 import type { TaskItem } from "@/lib/life/data";
 import { fmtDay } from "@/lib/time";
@@ -74,8 +76,19 @@ function TaskRow({ t, now }: { t: Row; now: number }) {
           {t.h.horizon !== "long" && t.h.auto && <span className="text-faint">{t.h.why}</span>}
         </div>
       </div>
-      <div className="opacity-60 transition-opacity group-hover:opacity-100">
-        <HorizonPicker t={t} />
+      <div className="flex items-center gap-0.5 opacity-60 transition-opacity group-hover:opacity-100">
+        <OpenMartha className="grid h-6 w-6 place-items-center rounded-md text-muted hover:bg-hover hover:text-ink" send prompt={`Help me with "${t.title}"${t.business ? ` (${t.business.name})` : ""}: draft what needs to go out, and suggest a time slot today.`}>
+          <Icon.spark size={12} />
+        </OpenMartha>
+        <OpenMartha className="grid h-6 w-6 place-items-center rounded-md text-muted hover:bg-hover hover:text-ink" prompt={`Hand off "${t.title}" to `}>
+          <Icon.users size={12} />
+        </OpenMartha>
+        <IconAction action={pushToTomorrow.bind(null, t.id)} label="Not today: push to tomorrow">
+          <Icon.clock size={12} />
+        </IconAction>
+        <span className="ml-1">
+          <HorizonPicker t={t} />
+        </span>
       </div>
     </li>
   );

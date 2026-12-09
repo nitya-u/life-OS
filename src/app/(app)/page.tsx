@@ -7,7 +7,7 @@ import { BRIEF_STALE_MIN, refreshBriefIfStale } from "@/lib/life/triage";
 import { dayStats } from "@/lib/health/stats";
 import { after } from "next/server";
 import { activeQuests, brief, businessPulse, doneByDay, iAmWaitingOn, myOpenTasks, compass, db, eventLane, healthDays, latestPlan, moneyMonth, partnerRequestsOpen, suggestions, todayEvents, waitingOnMe, weekBalance } from "@/lib/life/data";
-import { dayLabel, greeting, minutesOfDayIST, money, nowMs, weekStartIST, ymdIST } from "@/lib/life/format";
+import { addDays, dayLabel, greeting, minutesOfDayIST, money, nowMs, weekStartIST, ymdIST } from "@/lib/life/format";
 import { refreshBrief, refreshBriefNow } from "./life-actions";
 import { MobileHome } from "@/components/home/MobileHome";
 import { getProfile } from "@/lib/health/stats";
@@ -125,7 +125,7 @@ async function HomeContent() {
           replies={waiting.filter((w) => w.kind === "reply")}
           team={team}
           pulse={pulse}
-          cash={{ ...cash, overdue, goals: cash.goals as CommandCentreProps["cash"]["goals"], byCategory: cash.byCategory }}
+          cash={{ ...cash, overdue, dueSoon: cash.checklist.filter((r) => !r.paid && r.personal && r.due && r.due <= addDays(today, 7)).sort((a, b2) => (a.due ?? "").localeCompare(b2.due ?? "")).map((r) => ({ id: r.id, name: r.name, amount: r.amount, currency: r.currency, due: r.due!, overdue: r.due! <= today })), goals: cash.goals as CommandCentreProps["cash"]["goals"], byCategory: cash.byCategory }}
           balance={{ planned: balance.planned, actual: balance.actual, target: balance.target, hasPlan: !!balance.plan }}
           done={done}
           quests={quests}

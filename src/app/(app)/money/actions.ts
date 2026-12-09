@@ -32,6 +32,12 @@ export async function payFixed(id: string, form: FormData) {
   done();
 }
 
+/** One-tap "paid" from Home: full amount, today, the item's usual account. */
+export async function payFixedNow(id: string) {
+  await markFixedPaid(await db(), id, { source: "manual" });
+  done();
+}
+
 export async function unpayFixed(paymentId: string) {
   await undoFixedPaid(await db(), paymentId);
   done();
