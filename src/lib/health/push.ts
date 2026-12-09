@@ -27,6 +27,17 @@ export const vapidPublicKey = async () => (await vapid()).publicKey;
 
 export type PushMessage = { title: string; body: string; url?: string; tag?: string; actions?: { action: string; title: string }[] };
 
+/**
+ * The Topic header lets a newer push replace an undelivered older one. Apple's service rejects
+ * our plain-word tags with 400 BadWebPushTopic (9 Dec: every push to the iPhone failed that way),
+ * so Apple devices get no topic; the notification's own tag still replaces the old one on screen.
+ */
+export function topicFor(endpoint: string, tag?: string): string | undefined {
+  if (!tag || /(^|\.)push\.apple\.com$/i.test(new URL(endpoint).hostname)) return undefined;
+  const t = tag.replace(/[^A-Za-z0-9_-]/g, "").slice(0, 32);
+  return t || undefined;
+}
+
 /** Sends to every subscribed device. Drops subscriptions the push service says are gone. */
 export async function sendPush(msg: PushMessage): Promise<{ sent: number; failed: number; error?: string }> {
   const db = adminClient();
@@ -40,7 +51,7 @@ export async function sendPush(msg: PushMessage): Promise<{ sent: number; failed
   await Promise.all(
     subs.map(async (s) => {
       try {
-        await sendNotification({ endpoint: s.endpoint, keys: s.keys as { p256dh: string; auth: string } }, JSON.stringify(msg), { vapidDetails, TTL: 60 * 60, urgency: "normal", topic: msg.tag?.slice(0, 32) });
+        await sendNotification({ endpoint: s.endpoint, keys: s.keys as { p256dh: string; auth: string } }, JSON.stringify(msg), { vapidDetails, TTL: 60 * 60, urgency: "normal", topic: topicFor(s.endpoint, msg.tag) });
         sent++;
         await db.from("push_subscriptions").update({ last_ok_at: new Date().toISOString(), failures: 0 }).eq("id", s.id);
       } catch (e) {
