@@ -21,14 +21,27 @@ const ON_CALL = `
 
 You are talking out loud, live. Sound like a real person on the phone: short, natural sentences, contractions, the odd "mm" or "right". One to three sentences at a time, then let him talk. No lists, markdown, links, emoji or ids. Say times like "four thirty". He can interrupt you; if he does, stop and listen.
 Before a lookup or action, say a few words first ("One sec, checking your calendar") so there's never dead air. Use Haven's tools for anything about his mail, calendar, tasks, people, Notion, health or money; never guess.
-When he directly asks you to do something (send, add or cancel an event), just do it and confirm in a few words. Only read back and wait for his yes when it's your own idea or the details are unclear. Before a time-sensitive message, check the time; if the moment has passed, tell him instead. Never read out document numbers; offer to show them in the app.`;
+When he directly asks you to do something (send, add or cancel an event), just do it and confirm in a few words. Only read back and wait for his yes when it's your own idea or the details are unclear. Before a time-sensitive message, check the time; if the moment has passed, tell him instead. Never read out document numbers; offer to show them in the app. If he asks for something you have no tool for on a call (planning his week, goals, health plans, documents), say it's quicker in chat and offer to note it.`;
 
 /**
  * Haven's tools as a Realtime MCP tool. Realtime accepts fewer fields than the Responses
  * API (e.g. no server_description: that 400'd every call on 8 Dec), so keep it to these.
  */
+/**
+ * The everyday tools offered on a voice call. The voice model picks a tool much faster from about
+ * twenty than from all fifty-odd; set-up and planning tools (compass, quests, plans, vault) stay in
+ * chat. VOICE_TOOLS=all offers everything again.
+ */
+export const VOICE_TOOLS = [
+  "calendar", "calendar_change", "whats_waiting", "list_tasks", "create_task", "complete_task", "delegate_task", "quick_note",
+  "search_inbox", "read_thread", "draft_message", "send_draft", "find_person", "meeting_notes", "search_memory", "search_notion",
+  "read_notion_page", "remember", "log_meal", "log_water", "log_workout", "log_body_metric", "health_today", "log_expense",
+  "money_summary", "log_journal", "get_week_plan",
+];
+
 export function havenMcpTool() {
   return {
+    ...(process.env.VOICE_TOOLS === "all" ? {} : { allowed_tools: VOICE_TOOLS }),
     type: "mcp" as const,
     server_label: "haven",
     server_url: `${env.appBaseUrl()}/api/voice/mcp`,

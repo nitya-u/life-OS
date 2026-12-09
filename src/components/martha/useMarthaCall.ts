@@ -58,8 +58,27 @@ export function useMarthaCall(onTurnDone?: () => void) {
       mic.current = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } });
       mic.current.getTracks().forEach((t) => conn.addTrack(t, mic.current!));
       const events = conn.createDataChannel("oai-events");
+      // Timing for each turn: ms from when he stopped talking (or the call began) to the first time
+      // each kind of event arrived. Sent to the server log after every reply, to find the slow step.
+      let turn = 0;
+      let t0 = performance.now();
+      let marks: Record<string, number> = {};
+      let toolNames: string[] = [];
+      const report = () => {
+        if (!Object.keys(marks).length) return;
+        void fetch("/api/voice/timing", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ turn, marks, tools: toolNames }), keepalive: true }).catch(() => {});
+      };
       events.onmessage = (m) => {
-        const e = JSON.parse(m.data as string) as { type: string; delta?: string; transcript?: string };
+        const e = JSON.parse(m.data as string) as { type: string; delta?: string; transcript?: string; item?: { type?: string; name?: string } };
+        if (e.type === "input_audio_buffer.speech_stopped") {
+          turn++;
+          t0 = performance.now();
+          marks = {};
+          toolNames = [];
+        }
+        if (!(e.type in marks)) marks[e.type] = Math.round(performance.now() - t0);
+        if (e.item?.name && e.item.type?.includes("mcp") && !toolNames.includes(e.item.name)) toolNames.push(e.item.name);
+        if (e.type === "response.done") report();
         if (e.type === "response.created") setCaption("");
         if (e.type === "response.output_audio_transcript.delta" && e.delta) setCaption((c) => (c + e.delta).slice(-400));
         if (e.type === "response.output_audio_transcript.done" && e.transcript) setCaption(e.transcript.slice(-400));
