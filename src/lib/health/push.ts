@@ -4,6 +4,7 @@ import { adminClient } from "../supabase/admin";
 import { decryptSecret, encryptSecret } from "../crypto";
 import { getState } from "../connectors/store";
 import { env } from "../env";
+import { sendApns } from "../app/apns";
 
 type Vapid = { publicKey: string; privateKeyEnc: string };
 
@@ -40,6 +41,12 @@ export function topicFor(endpoint: string, tag?: string): string | undefined {
 
 /** Sends to every subscribed device. Drops subscriptions the push service says are gone. */
 export async function sendPush(msg: PushMessage): Promise<{ sent: number; failed: number; error?: string }> {
+  // The native app gets the same notification through Apple's push service.
+  const [web, app] = await Promise.all([sendWebPush(msg), sendApns(msg).catch((e) => ({ sent: 0, failed: 1, error: String((e as Error).message ?? e) }))]);
+  return { sent: web.sent + app.sent, failed: web.failed + app.failed, error: web.sent + app.sent > 0 ? undefined : (web.error ?? app.error) };
+}
+
+async function sendWebPush(msg: PushMessage): Promise<{ sent: number; failed: number; error?: string }> {
   const db = adminClient();
   const { data: subs } = await db.from("push_subscriptions").select("id, endpoint, keys, failures");
   if (!subs?.length) return { sent: 0, failed: 0 };

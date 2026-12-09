@@ -43,9 +43,12 @@ targets:
         NSMicrophoneUsageDescription: Hold the mic to talk to Martha.
         NSCameraUsageDescription: Snap a receipt or document for Martha.
         NSPhotoLibraryUsageDescription: Attach a photo or document for Martha.
+        NSSpeechRecognitionUsageDescription: Turns what you say into text for Martha.
         UILaunchScreen:
           UIColorName: LaunchBackground
         UIApplicationSupportsIndirectInputEvents: true
+        UIRequiresFullScreen: true
+        ITSAppUsesNonExemptEncryption: false
         UISupportedInterfaceOrientations:
           - UIInterfaceOrientationPortrait
           - UIInterfaceOrientationLandscapeLeft
@@ -53,6 +56,7 @@ targets:
     entitlements:
       path: Haven/Haven.entitlements
       properties:
+        aps-environment: development
         com.apple.security.application-groups:
           - group.$(APP_BUNDLE_ID)
     dependencies:

@@ -1,9 +1,11 @@
 import SwiftUI
+import UserNotifications
 import WidgetKit
 
 @main
 struct HavenApp: App {
-    @StateObject private var model = AppModel()
+    @UIApplicationDelegateAdaptor(AppDelegate.self) private var delegate
+    @StateObject private var model = AppModel.shared
     @Environment(\.scenePhase) private var phase
 
     var body: some Scene {
@@ -14,7 +16,9 @@ struct HavenApp: App {
         }
         .onChange(of: phase) { _, now in
             switch now {
-            case .active: model.refreshInBackground()
+            case .active:
+                model.refreshInBackground()
+                Push.registerIfAllowed()
             case .background: WidgetCenter.shared.reloadAllTimelines()
             default: break
             }
@@ -24,11 +28,26 @@ struct HavenApp: App {
 
 @MainActor
 final class AppModel: ObservableObject {
+    static let shared = AppModel()
+
     @Published var paired = HavenStore.isPaired
+    /// The native shell: which tab is showing, Martha's sheet, and any other Haven page in a sheet.
+    @Published var tab: AppTab = .work
+    @Published var martha: MarthaSeed?
+    @Published var page: PageSheet?
+    /// Bumped to send a web tab to a new path (e.g. a notification pointing into Health).
+    @Published var webReload: [AppTab: UUID] = [:]
+    @Published var webPaths: [AppTab: String] = [:]
+
+    struct PageSheet: Identifiable { var path: String; var id = UUID() }
     @Published var pairError: String?
     @Published var pairing = false
-    /// The Haven page the web view should show next (set by widget taps).
-    @Published var route: Route = .init(path: "/")
+
+    init() {
+        NotificationCenter.default.addObserver(forName: .havenUnpaired, object: nil, queue: .main) { [weak self] _ in
+            Task { @MainActor in self?.unpair() }
+        }
+    }
 
     struct Route: Equatable {
         var path: String
@@ -45,13 +64,40 @@ final class AppModel: ObservableObject {
             if let base = q("base") { HavenStore.setBaseURL(URL(string: base)) }
             if let token = q("token") { pair(with: token) }
         case "martha":
-            route = .init(path: "/", openMartha: true)
+            openMartha()
         case "open":
             let path = q("path") ?? "/"
-            route = .init(path: path.hasPrefix("/") ? path : "/")
+            open(path: path.hasPrefix("/") ? path : "/")
         default:
             break
         }
+    }
+
+    func openMartha(_ seed: MarthaSeed = MarthaSeed()) {
+        page = nil
+        martha = seed
+    }
+
+    /// Widget taps, notification taps and links: the right tab for the page, or a sheet for anything else.
+    func open(path: String) {
+        martha = nil
+        let p = path.split(separator: "?").first.map(String.init) ?? "/"
+        let tabFor: [(String, AppTab)] = [("/health", .health), ("/money", .money), ("/life", .life)]
+        if let (base, t) = tabFor.first(where: { p == $0.0 || p.hasPrefix($0.0 + "/") }) {
+            page = nil
+            tab = t
+            if path != base || webPaths[t] != nil { webPath(t, path) }
+        } else if ["/", "/tasks", "/today", "/inbox", "/week", "/delegate"].contains(p) {
+            page = nil
+            tab = .work
+        } else {
+            page = PageSheet(path: path)
+        }
+    }
+
+    private func webPath(_ t: AppTab, _ path: String) {
+        webPaths[t] = path
+        webReload[t] = UUID()
     }
 
     func pair(with raw: String) {
@@ -68,12 +114,16 @@ final class AppModel: ObservableObject {
                 _ = try await HavenAPI.snapshot()
                 paired = true
                 WidgetCenter.shared.reloadAllTimelines()
+                Push.ask()
             } catch HavenAPIError.unauthorized {
                 HavenStore.forget()
                 pairError = "Haven didn't accept that code. Make a new one in Settings → iPhone app and widgets."
-            } catch {
+            } catch is URLError {
                 // Saved anyway: the code is probably fine and the network isn't.
                 paired = true
+            } catch {
+                HavenStore.forget()
+                pairError = "Couldn't reach Haven with that code (\(error.localizedDescription)). Try again in a moment."
             }
             pairing = false
         }
@@ -103,8 +153,7 @@ struct RootView: View {
 
     var body: some View {
         if model.paired {
-            HavenWebView(route: model.route)
-                .ignoresSafeArea()
+            MainTabs()
         } else {
             PairView()
         }

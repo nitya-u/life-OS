@@ -184,3 +184,12 @@ body {
   scrollbar-width: thin;
   scrollbar-color: var(--line) transparent;
 }
+
+/* Inside the native Haven app's tabs, the app draws its own header and tab bar (and the Haven button). */
+html.haven-native [data-web-chrome] {
+  display: none !important;
+}
+html.haven-native main {
+  padding-bottom: 1.5rem;
+  padding-top: max(1rem, env(safe-area-inset-top));
+}
