@@ -82,12 +82,17 @@ final class AppModel: ObservableObject {
     func open(path: String) {
         martha = nil
         let p = path.split(separator: "?").first.map(String.init) ?? "/"
+        if p == "/" {
+            page = nil
+            tab = .dashboard
+            return
+        }
         let tabFor: [(String, AppTab)] = [("/health", .health), ("/money", .money), ("/life", .life)]
         if let (base, t) = tabFor.first(where: { p == $0.0 || p.hasPrefix($0.0 + "/") }) {
             page = nil
             tab = t
             if path != base || webPaths[t] != nil { webPath(t, path) }
-        } else if ["/", "/tasks", "/today", "/inbox", "/week", "/delegate"].contains(p) {
+        } else if ["/tasks", "/today", "/inbox", "/week", "/delegate"].contains(p) {
             page = nil
             tab = .work
         } else {

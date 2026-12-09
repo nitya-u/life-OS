@@ -8,6 +8,9 @@ struct HavenWebView: UIViewRepresentable {
     let route: AppModel.Route
     /// In a native tab: hide the website's own header and tab bar (the app draws its own).
     var native = false
+    /// The Dashboard tab: on a wide (unfolded) screen, lay the page out at desktop width and scale it to fit,
+    /// so Haven's big-screen card dashboard shows instead of the phone layout.
+    var wide = false
 
     func makeCoordinator() -> Coordinator { Coordinator() }
 
@@ -22,7 +25,11 @@ struct HavenWebView: UIViewRepresentable {
             config.userContentController.addUserScript(WKUserScript(source: js, injectionTime: .atDocumentStart, forMainFrameOnly: true))
         }
 
-        let web = WKWebView(frame: .zero, configuration: config)
+        let web = FitWebView(frame: .zero, configuration: config)
+        if wide {
+            context.coordinator.wide = true
+            web.onWidth = { [weak coordinator = context.coordinator] w in coordinator?.fit(width: w) }
+        }
         web.navigationDelegate = context.coordinator
         web.uiDelegate = context.coordinator
         web.allowsBackForwardNavigationGestures = true
@@ -48,6 +55,17 @@ struct HavenWebView: UIViewRepresentable {
     final class Coordinator: NSObject, WKNavigationDelegate, WKUIDelegate {
         weak var web: WKWebView?
         var lastRoute: UUID?
+        var wide = false
+        private var lastWidth: CGFloat = 0
+
+        /// Desktop layout (1024 CSS px, scaled down) when the screen is unfolded; the phone layout when folded.
+        func fit(width: CGFloat) {
+            guard wide, width > 0 else { return }
+            lastWidth = width
+            let content = width >= 600 ? "width=1024, viewport-fit=cover" : "width=device-width, initial-scale=1, viewport-fit=cover"
+            let js = "(function(){var m=document.querySelector('meta[name=viewport]');if(!m){m=document.createElement('meta');m.name='viewport';document.head.appendChild(m)}if(m.content!=='\(content)')m.content='\(content)'})()"
+            web?.evaluateJavaScript(js)
+        }
         private var pending: AppModel.Route?
         private var lastSignIn: Date?
 
@@ -97,6 +115,7 @@ struct HavenWebView: UIViewRepresentable {
         }
 
         func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
+            fit(width: lastWidth > 0 ? lastWidth : webView.bounds.width)
             guard let url = webView.url, isHaven(url) else { return }
             if url.path.hasPrefix("/login") {
                 signIn()
@@ -144,6 +163,20 @@ struct HavenWebView: UIViewRepresentable {
         private func isHavenHost(_ host: String) -> Bool {
             guard let u = URL(string: "https://\(host)") else { return false }
             return isHaven(u)
+        }
+    }
+}
+
+/// Tells the coordinator when its width changes (folding or unfolding the phone, rotating).
+final class FitWebView: WKWebView {
+    var onWidth: (@MainActor (CGFloat) -> Void)?
+    private var lastWidth: CGFloat = 0
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        if bounds.width != lastWidth {
+            lastWidth = bounds.width
+            onWidth?(bounds.width)
         }
     }
 }

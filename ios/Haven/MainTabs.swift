@@ -1,6 +1,6 @@
 import SwiftUI
 
-enum AppTab: Hashable { case work, health, martha, money, life }
+enum AppTab: Hashable { case dashboard, work, health, martha, money, life }
 
 /// What the Haven button opens Martha with: a blank box, a ready prompt, or a task in focus.
 struct MarthaSeed: Identifiable, Equatable {
@@ -11,39 +11,30 @@ struct MarthaSeed: Identifiable, Equatable {
     var taskTitle: String?
 }
 
-/// The native shell (Nitya, 9 Dec): Work, Health, the Haven button for Martha, Money, Life.
+/// The native shell (Nitya, 9 Dec): Dashboard, Work, Health, the Haven button for Martha, Money, Life.
+/// Our own tab bar, so six slots fit without iOS folding them into "More".
 struct MainTabs: View {
     @EnvironmentObject var model: AppModel
-    @State private var shown: AppTab = .work
 
     var body: some View {
-        TabView(selection: $shown) {
+        TabView(selection: $model.tab) {
+            WebTab(path: model.webPaths[.dashboard] ?? "/", reload: model.webReload[.dashboard], wide: true)
+                .toolbar(.hidden, for: .tabBar)
+                .tag(AppTab.dashboard)
             WorkView()
-                .tabItem { Label("Work", systemImage: "checklist") }
+                .toolbar(.hidden, for: .tabBar)
                 .tag(AppTab.work)
             WebTab(path: model.webPaths[.health] ?? "/health", reload: model.webReload[.health])
-                .tabItem { Label("Health", systemImage: "heart") }
+                .toolbar(.hidden, for: .tabBar)
                 .tag(AppTab.health)
-            Color.clear
-                .tabItem { Label("Martha", image: "TabLogo") }
-                .tag(AppTab.martha)
             WebTab(path: model.webPaths[.money] ?? "/money", reload: model.webReload[.money])
-                .tabItem { Label("Money", systemImage: "indianrupeesign.circle") }
+                .toolbar(.hidden, for: .tabBar)
                 .tag(AppTab.money)
             WebTab(path: model.webPaths[.life] ?? "/life", reload: model.webReload[.life])
-                .tabItem { Label("Life", systemImage: "house") }
+                .toolbar(.hidden, for: .tabBar)
                 .tag(AppTab.life)
         }
-        // The middle tab isn't a page: it opens Martha over whatever you were on.
-        .onChange(of: shown) { old, now in
-            if now == .martha {
-                shown = old
-                model.openMartha()
-            } else {
-                model.tab = now
-            }
-        }
-        .onChange(of: model.tab) { _, now in if now != .martha { shown = now } }
+        .safeAreaInset(edge: .bottom, spacing: 0) { TabBar() }
         .sheet(item: $model.martha) { seed in
             MarthaView(seed: seed)
                 .presentationDetents([.medium, .large])
@@ -61,13 +52,64 @@ struct MainTabs: View {
     }
 }
 
+private struct TabBar: View {
+    @EnvironmentObject var model: AppModel
+
+    var body: some View {
+        HStack(alignment: .bottom, spacing: 0) {
+            item(.dashboard, "Dashboard", "square.grid.2x2")
+            item(.work, "Work", "checklist")
+            item(.health, "Health", "heart")
+            Button { model.openMartha() } label: {
+                Image("TabLogo")
+                    .renderingMode(.template)
+                    .resizable()
+                    .scaledToFit()
+                    .frame(width: 24, height: 24)
+                    .foregroundStyle(Color(.systemBackground))
+                    .frame(width: 54, height: 54)
+                    .background(Color.primary, in: Circle())
+                    .shadow(color: .black.opacity(0.25), radius: 6, y: 2)
+                    .offset(y: -10)
+            }
+            .frame(maxWidth: .infinity)
+            .accessibilityLabel("Ask Martha")
+            item(.money, "Money", "indianrupeesign.circle")
+            item(.life, "Life", "house")
+        }
+        .padding(.top, 6)
+        .padding(.horizontal, 4)
+        .background(.bar)
+        .overlay(alignment: .top) { Divider() }
+    }
+
+    private func item(_ tab: AppTab, _ title: String, _ icon: String) -> some View {
+        let on = model.tab == tab
+        return Button {
+            if on, tab != .work { model.webPaths[tab] = nil; model.webReload[tab] = UUID() } // tap again: back to the top page
+            model.tab = tab
+        } label: {
+            VStack(spacing: 3) {
+                Image(systemName: icon).font(.system(size: 20, weight: on ? .semibold : .regular))
+                Text(title).font(.system(size: 10, weight: on ? .semibold : .regular)).lineLimit(1).minimumScaleFactor(0.8)
+            }
+            .foregroundStyle(on ? Color.accentColor : Color.secondary)
+            .frame(maxWidth: .infinity)
+            .padding(.bottom, 2)
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(on ? .isSelected : [])
+    }
+}
+
 /// A Haven page inside a tab, without the website's own header and tab bar.
 struct WebTab: View {
     let path: String
     var reload: UUID?
+    var wide = false
 
     var body: some View {
-        HavenWebView(route: .init(path: path, id: reload ?? Self.stable(path)), native: true)
+        HavenWebView(route: .init(path: path, id: reload ?? Self.stable(path)), native: true, wide: wide)
             .background(Color(.systemBackground))
     }
 
