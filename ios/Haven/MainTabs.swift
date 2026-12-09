@@ -15,6 +15,8 @@ struct MarthaSeed: Identifiable, Equatable {
 /// Our own tab bar, so six slots fit without iOS folding them into "More".
 struct MainTabs: View {
     @EnvironmentObject var model: AppModel
+    /// Nitya (9 Dec): on his iPhone Duo the tabs belong down the right edge, folded and unfolded, as in the first build.
+    private let rail = true
 
     var body: some View {
         TabView(selection: $model.tab) {
@@ -34,7 +36,8 @@ struct MainTabs: View {
                 .toolbar(.hidden, for: .tabBar)
                 .tag(AppTab.life)
         }
-        .safeAreaInset(edge: .bottom, spacing: 0) { TabBar() }
+        .safeAreaInset(edge: .bottom, spacing: 0) { if !rail { TabBar(vertical: false) } }
+        .safeAreaInset(edge: .trailing, spacing: 0) { if rail { TabBar(vertical: true) } }
         .sheet(item: $model.martha) { seed in
             MarthaView(seed: seed)
                 .presentationDetents([.medium, .large])
@@ -54,33 +57,73 @@ struct MainTabs: View {
 
 private struct TabBar: View {
     @EnvironmentObject var model: AppModel
+    let vertical: Bool
 
     var body: some View {
-        HStack(alignment: .bottom, spacing: 0) {
-            item(.dashboard, "Dashboard", "square.grid.2x2")
-            item(.work, "Work", "checklist")
-            item(.health, "Health", "heart")
-            Button { model.openMartha() } label: {
+        if vertical {
+            VStack(spacing: 6) {
+                Spacer(minLength: 0)
+                item(.dashboard, "Dashboard", "square.grid.2x2")
+                item(.work, "Work", "checklist")
+                item(.health, "Health", "heart")
+                marthaItem
+                item(.money, "Money", "indianrupeesign.circle")
+                item(.life, "Life", "house")
+                Spacer(minLength: 0)
+            }
+            .frame(width: 76)
+            .padding(.vertical, 8)
+            .background(.bar)
+            .overlay(alignment: .leading) { Divider() }
+        } else {
+            HStack(alignment: .bottom, spacing: 0) {
+                item(.dashboard, "Dashboard", "square.grid.2x2")
+                item(.work, "Work", "checklist")
+                item(.health, "Health", "heart")
+                martha.offset(y: -10).frame(maxWidth: .infinity)
+                item(.money, "Money", "indianrupeesign.circle")
+                item(.life, "Life", "house")
+            }
+            .padding(.top, 6)
+            .padding(.horizontal, 4)
+            .background(.bar)
+            .overlay(alignment: .top) { Divider() }
+        }
+    }
+
+    /// In the side rail Martha is a plain item, the same size as the others (Nitya, 10 Dec).
+    private var marthaItem: some View {
+        Button { model.openMartha() } label: {
+            VStack(spacing: 3) {
                 Image("TabLogo")
                     .renderingMode(.template)
                     .resizable()
                     .scaledToFit()
-                    .frame(width: 24, height: 24)
-                    .foregroundStyle(Color(.systemBackground))
-                    .frame(width: 54, height: 54)
-                    .background(Color.primary, in: Circle())
-                    .shadow(color: .black.opacity(0.25), radius: 6, y: 2)
-                    .offset(y: -10)
+                    .frame(width: 20, height: 20)
+                Text("Martha").font(.system(size: 10)).lineLimit(1)
             }
-            .frame(maxWidth: .infinity)
-            .accessibilityLabel("Ask Martha")
-            item(.money, "Money", "indianrupeesign.circle")
-            item(.life, "Life", "house")
+            .foregroundStyle(Color.secondary)
+            .frame(maxWidth: 68)
+            .padding(.vertical, 8)
+            .contentShape(Rectangle())
         }
-        .padding(.top, 6)
-        .padding(.horizontal, 4)
-        .background(.bar)
-        .overlay(alignment: .top) { Divider() }
+        .buttonStyle(.plain)
+        .accessibilityLabel("Ask Martha")
+    }
+
+    private var martha: some View {
+        Button { model.openMartha() } label: {
+            Image("TabLogo")
+                .renderingMode(.template)
+                .resizable()
+                .scaledToFit()
+                .frame(width: 24, height: 24)
+                .foregroundStyle(Color(.systemBackground))
+                .frame(width: 54, height: 54)
+                .background(Color.primary, in: Circle())
+                .shadow(color: .black.opacity(0.25), radius: 6, y: 2)
+        }
+        .accessibilityLabel("Ask Martha")
     }
 
     private func item(_ tab: AppTab, _ title: String, _ icon: String) -> some View {
@@ -94,8 +137,11 @@ private struct TabBar: View {
                 Text(title).font(.system(size: 10, weight: on ? .semibold : .regular)).lineLimit(1).minimumScaleFactor(0.8)
             }
             .foregroundStyle(on ? Color.accentColor : Color.secondary)
-            .frame(maxWidth: .infinity)
-            .padding(.bottom, 2)
+            .frame(maxWidth: vertical ? 68 : .infinity)
+            .padding(.vertical, vertical ? 8 : 0)
+            .padding(.bottom, vertical ? 0 : 2)
+            .background(on && vertical ? Color.accentColor.opacity(0.12) : .clear, in: RoundedRectangle(cornerRadius: 12))
+            .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .accessibilityAddTraits(on ? .isSelected : [])
