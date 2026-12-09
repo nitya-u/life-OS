@@ -7,6 +7,18 @@ const b64ToBytes = (b64: string) => {
   return Uint8Array.from(raw, (c) => c.charCodeAt(0));
 };
 
+/** True when this device subscribed with the key the server signs with now (a mismatch makes every push fail). */
+const sameKey = (sub: PushSubscription, publicKey: string) => {
+  const have = sub.options?.applicationServerKey;
+  if (!have) return true;
+  const a = new Uint8Array(have);
+  const b = b64ToBytes(publicKey);
+  return a.length === b.length && a.every((v, i) => v === b[i]);
+};
+const serverKey = async () => ((await (await fetch("/api/push")).json()) as { publicKey: string }).publicKey;
+const save = (sub: PushSubscription, test: boolean) =>
+  fetch("/api/push", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ subscription: sub.toJSON(), test }) });
+
 type State = "loading" | "unsupported" | "install" | "off" | "on" | "denied" | "working";
 
 /**
@@ -25,7 +37,10 @@ export function PushToggle() {
       if (Notification.permission === "denied") return setState("denied");
       const reg = await navigator.serviceWorker.register("/sw.js", { scope: "/", updateViaCache: "none" });
       const sub = await reg.pushManager.getSubscription();
-      setState(sub ? "on" : "off");
+      if (!sub) return setState("off");
+      // "On" only if the server can really reach this device: same key, and the device saved again in case it was dropped.
+      if (!sameKey(sub, await serverKey())) return setState("off");
+      setState((await save(sub, false)).ok ? "on" : "off");
     })().catch(() => setState("unsupported"));
   }, []);
 
@@ -36,9 +51,14 @@ export function PushToggle() {
       const perm = await Notification.requestPermission();
       if (perm !== "granted") return setState(perm === "denied" ? "denied" : "off");
       const reg = await navigator.serviceWorker.ready;
-      const { publicKey } = (await (await fetch("/api/push")).json()) as { publicKey: string };
-      const sub = (await reg.pushManager.getSubscription()) ?? (await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64ToBytes(publicKey) }));
-      const res = await fetch("/api/push", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ subscription: sub.toJSON(), test: true }) });
+      const publicKey = await serverKey();
+      let sub = await reg.pushManager.getSubscription();
+      if (sub && !sameKey(sub, publicKey)) {
+        await sub.unsubscribe();
+        sub = null;
+      }
+      sub ??= await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64ToBytes(publicKey) });
+      const res = await save(sub, true);
       if (!res.ok) throw new Error((await res.json()).error ?? "Couldn't save");
       setState("on");
     } catch (e) {
