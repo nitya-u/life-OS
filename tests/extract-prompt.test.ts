@@ -80,7 +80,7 @@ describe("open tasks across inboxes", () => {
         { ref: "T2", title: "Send deck", status: "todo", due: null, fromThisThread: true },
       ],
     });
-    expect(out).toContain("Open tasks already captured (all inboxes):");
+    expect(out).toContain("Open tasks already captured, all inboxes");
     expect(out).toMatch(/- T1 \[inbox\] Pay the CA invoice \(due .*7 Dec 2026/);
     expect(out).toContain("- T2 [todo] Send deck");
     expect(out).toContain("Open tasks from this thread: T2");
@@ -147,5 +147,45 @@ describe("skipReason", () => {
   it("reads ordinary mail", async () => {
     const { skipReason } = await import("../src/lib/brain/extract-prompt");
     expect(skipReason([msg("Can we meet Thursday?", ["INBOX"])], { ccOnly: false, hasOpenTask: false })).toBeNull();
+  });
+});
+
+describe("pickCandidateTasks", () => {
+  it("reads the distinctive part of a sender's domain", async () => {
+    const { senderKey } = await import("../src/lib/brain/extract-prompt");
+    expect(senderKey("billing@mail.anthropic.com")).toBe("anthropic");
+    expect(senderKey("accounts@hdfcbank.co.in")).toBe("hdfcbank");
+    expect(senderKey("someone@gmail.com")).toBeNull();
+    expect(senderKey(null)).toBeNull();
+  });
+
+  it("always keeps this thread's and the sender's tasks, then the closest matches, in the original order", async () => {
+    const { pickCandidateTasks } = await import("../src/lib/brain/extract-prompt");
+    const filler = Array.from({ length: 60 }, (_, i) => ({ id: `f${i}`, title: `Unrelated chore number ${i}`, details: null, fromThisThread: false, sameSender: false }));
+    const tasks = [
+      { id: "a", title: "Pay Anthropic invoice for November", details: null, fromThisThread: false, sameSender: false },
+      ...filler.slice(0, 30),
+      { id: "b", title: "Reply to the landlord", details: null, fromThisThread: true, sameSender: false },
+      { id: "c", title: "Renew the domain", details: "registrar reminder", fromThisThread: false, sameSender: true },
+      ...filler.slice(30),
+      { id: "d", title: "Send Acme the revised pricing proposal", details: null, fromThisThread: false, sameSender: false },
+      { id: "e", title: "Book flights", details: null, fromThisThread: false, sameSender: false },
+    ];
+    const picked = pickCandidateTasks(tasks, { subject: "Your receipt", senders: ["billing@mail.anthropic.com"], text: "Thanks, payment received. Also the pricing proposal looks fine." }, ["e"], 10);
+    const ids = picked.map((t) => t.id);
+    expect(ids).toEqual(expect.arrayContaining(["a", "b", "c", "d", "e"]));
+    expect(ids.length).toBeLessThanOrEqual(10);
+    expect(ids.indexOf("a")).toBeLessThan(ids.indexOf("b"));
+  });
+
+  it("puts the open tasks in the per-email part, never the cached part", async () => {
+    const { renderExtractionParts } = await import("../src/lib/brain/extract-prompt");
+    const parts = renderExtractionParts({
+      now: new Date("2026-12-06T10:00:00Z"), timezone: "Asia/Calcutta", accountEmail: "nitya@umat.in", defaultBusinessSlug: null, subject: "A", messages: [],
+      businesses: [], people: [], openTasks: [{ ref: "T1", title: "Send deck", status: "todo" }], openTasksNote: "The 1 open tasks most likely to relate",
+    });
+    expect(parts.shared).not.toContain("Send deck");
+    expect(parts.thread).toContain("- T1 [todo] Send deck");
+    expect(parts.thread).toContain("most likely to relate");
   });
 });

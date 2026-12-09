@@ -5,7 +5,8 @@ import { adminClient } from "../supabase/admin";
 import { indexItem } from "../search-index";
 import { env } from "../env";
 import { claude, FALLBACK } from "./claude";
-import { dueToTimestamp, EXTRACTION_SYSTEM_PROMPT, isSharedInbox, renderExtractionParts, skipReason } from "./extract-prompt";
+import { dueToTimestamp, EXTRACTION_SYSTEM_PROMPT, isSharedInbox, pickCandidateTasks, renderExtractionParts, senderKey, skipReason } from "./extract-prompt";
+import { searchEverything } from "../search-index";
 
 export const ExtractionSchema = z.object({
   thread_summary: z.string().describe("One sentence: what this thread is about and where it stands."),
@@ -93,7 +94,9 @@ async function claimMessages(threadId: string): Promise<string[]> {
   return (data ?? []).map((r) => r.id as string);
 }
 
-const OPEN_TASK_LIMIT = 120;
+/** Open tasks considered for matching; only the ones that could match this email are sent to the model. */
+const OPEN_TASK_LIMIT = 300;
+const CANDIDATE_TASKS = 30;
 /** Nitya (7 Dec): only mail from the last week becomes work; older work lives in ClickUp. */
 export const MAX_MAIL_AGE_DAYS = 7;
 const AUTOMATED_SENDER = /(no-?reply|noreply|mailer-daemon|notifications?@|billing@|gemini-notes@|comments-noreply@|calendar-notification@)/i;
@@ -127,10 +130,8 @@ export async function extractThread(threadId: string): Promise<number> {
       // Every open task, not just this thread's: reminders often arrive as a fresh email.
       db
         .from("tasks")
-        .select("id, title, status, due_at, source_thread_id, related_thread_ids, details, priority")
+        .select("id, title, status, due_at, source_thread_id, related_thread_ids, details, priority, threads:threads!tasks_source_thread_id_fkey(participants)")
         .not("status", "in", "(done,dropped)")
-        // Newest first by creation (not update), so the list, and its prompt cache, stays the same
-        // while one sync run appends notes to tasks.
         .order("created_at", { ascending: false })
         .limit(OPEN_TASK_LIMIT),
       // What Nitya has taught Martha about what is and isn't a task.
@@ -160,6 +161,29 @@ export async function extractThread(threadId: string): Promise<number> {
   }
 
   const account = thread.connected_accounts as unknown as { external_account_id: string; mailbox_type: string | null } | null;
+
+  // Only the open tasks this email could be about go to the model: same thread, same sender, and
+  // the closest by meaning. If the search is down, fall back to the newest tasks rather than none.
+  const inbound = fresh.filter((m) => m.direction !== "outbound");
+  const senderKeys = new Set(inbound.map((m) => senderKey(m.from_email)).filter(Boolean));
+  const mailText = fresh.map((m) => m.body_text ?? "").join("\n");
+  let semanticIds: string[] = [];
+  try {
+    const hits = await searchEverything(`${thread.subject ?? ""} ${mailText}`.slice(0, 400), { limit: 25, tables: ["tasks"] });
+    semanticIds = hits.map((h) => h.source_id);
+  } catch (err) {
+    console.error("extract: task search failed, using word match only", String((err as Error).message ?? err));
+  }
+  const allOpen = (openTasks ?? []).map((t) => {
+    const parts = ((t.threads as unknown as { participants: { email: string }[] | null } | null)?.participants ?? []) as { email: string }[];
+    return {
+      ...t,
+      fromThisThread: t.source_thread_id === threadId || (t.related_thread_ids as string[]).includes(threadId),
+      sameSender: parts.some((p) => senderKeys.has(senderKey(p.email))),
+    };
+  });
+  const candidates = pickCandidateTasks(allOpen, { subject: thread.subject, senders: inbound.map((m) => m.from_email), text: mailText }, semanticIds, CANDIDATE_TASKS);
+
   const prompt = renderExtractionParts({
     now: new Date(),
     timezone: env.timezone,
@@ -177,13 +201,11 @@ export async function extractThread(threadId: string): Promise<number> {
       strengths: p.strengths,
       business: (p.businesses as unknown as { slug: string } | null)?.slug ?? null,
     })),
-    openTasks: (openTasks ?? []).map((t, i) => ({
-      ref: `T${i + 1}`,
-      title: t.title,
-      status: t.status,
-      due: t.due_at,
-      fromThisThread: t.source_thread_id === threadId || (t.related_thread_ids as string[]).includes(threadId),
-    })),
+    openTasks: candidates.map((t, i) => ({ ref: `T${i + 1}`, title: t.title, status: t.status, due: t.due_at, fromThisThread: t.fromThisThread })),
+    openTasksNote:
+      candidates.length < allOpen.length
+        ? `The ${candidates.length} open tasks most likely to relate to this email, out of ${allOpen.length} open across all inboxes`
+        : undefined,
   });
 
   const lessonText = lessons?.length ? `\n\n<lessons>\n${lessons.map((l) => `- ${l.body}`).join("\n")}\n</lessons>` : "";
@@ -193,12 +215,10 @@ export async function extractThread(threadId: string): Promise<number> {
     ...FALLBACK,
     // Medium effort: matching a reminder to the right existing task needs some judgment.
     output_config: { effort: "medium", format: betaZodOutputFormat(ExtractionSchema) },
-    // About 90% of each call is the same for every thread in a sync run (rules, lessons, team, open
-    // tasks), so it sits behind two cache points; only the thread itself is new each time.
-    system: [
-      { type: "text", text: EXTRACTION_SYSTEM_PROMPT + lessonText, cache_control: { type: "ephemeral" } },
-      { type: "text", text: prompt.shared, cache_control: { type: "ephemeral" } },
-    ],
+    // Rules, lessons, businesses and team stay the same for hours, so they sit behind a one-hour
+    // cache (mail rarely arrives twice inside the default five minutes). The open tasks and the
+    // thread change every call and stay outside it.
+    system: [{ type: "text", text: `${EXTRACTION_SYSTEM_PROMPT}${lessonText}\n\n${prompt.shared}`, cache_control: { type: "ephemeral", ttl: "1h" } }],
     messages: [{ role: "user", content: prompt.thread }],
   });
 
@@ -240,7 +260,7 @@ export async function extractThread(threadId: string): Promise<number> {
     }
   }
 
-  const byRef = new Map((openTasks ?? []).map((t, i) => [`T${i + 1}`, t]));
+  const byRef = new Map(candidates.map((t, i) => [`T${i + 1}`, t]));
   const today = new Intl.DateTimeFormat("en-GB", { timeZone: env.timezone, day: "numeric", month: "short" }).format(new Date());
   for (const u of result.updates) {
     const task = byRef.get(u.task_ref.trim().toUpperCase());
