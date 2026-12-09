@@ -8,6 +8,7 @@ import { knowledgeText } from "@/lib/life/knowledge";
 import { env } from "@/lib/env";
 import { recentActionsLine } from "@/lib/brain/recent-actions";
 import { stepLabel } from "@/lib/brain/step-labels";
+import { forStore, resumable } from "@/lib/brain/chat-memory";
 import { MARTHA as SYSTEM } from "@/lib/brain/martha";
 
 export const maxDuration = 300;
@@ -59,17 +60,25 @@ ${th ? `From email thread "${th.subject ?? ""}" (thread id ${t.source_thread_id}
 
 export async function POST(req: Request) {
   if (!(await currentOwner())) return NextResponse.json({ error: "unauthorized" }, { status: 401 });
-  const { history, mode, page, task, deep, stream } = (await req.json()) as { history: Turn[]; mode?: string; page?: string; task?: string; deep?: boolean; stream?: boolean };
+  const { history, mode, page, task, deep, stream, conversation } = (await req.json()) as { history: Turn[]; mode?: string; page?: string; task?: string; deep?: boolean; stream?: boolean; conversation?: string };
+  // The panel names its conversation; with a name, Martha's real turns are kept between messages.
+  const convo = conversation && /^[0-9a-f]{8}-[0-9a-f-]{27}$/i.test(conversation) ? conversation.toLowerCase() : null;
   if (!Array.isArray(history) || !history.length) return NextResponse.json({ error: "empty" }, { status: 400 });
 
-  const [{ data: businesses }, knowledge, focus] = await Promise.all([
+  const [{ data: businesses }, knowledge, focus, saved] = await Promise.all([
     adminClient().from("businesses").select("slug, name").eq("active", true),
     knowledgeText({ includePeople: true }),
     task && /^[0-9a-f-]{36}$/.test(task) ? taskFocus(task) : Promise.resolve(""),
+    convo ? adminClient().from("chat_sessions").select("messages, updated_at").eq("id", convo).maybeSingle() : Promise.resolve({ data: null }),
   ]);
   const now = new Intl.DateTimeFormat("en-GB", { timeZone: env.timezone, dateStyle: "full", timeStyle: "short" }).format(new Date());
 
-  const messages: Anthropic.Beta.BetaMessageParam[] = history.map((t) => ({ role: t.role, content: t.text }));
+  // Continue from the stored turns when they're recent and sound; otherwise rebuild from the text
+  // on screen, as before (a fresh start after 30 idle minutes, so old look-ups aren't trusted).
+  const prior = resumable(saved.data as { messages: unknown; updated_at: string } | null, Date.now());
+  const typed = history.map((t): Anthropic.Beta.BetaMessageParam => ({ role: t.role, content: t.text }));
+  while (typed.length > 1 && typed[0].role !== "user") typed.shift();
+  const messages: Anthropic.Beta.BetaMessageParam[] = prior ? [...prior, typed[typed.length - 1]] : typed;
   // Volatile context (time, page, task) goes in the latest user turn; knowledge rarely changes, so it
   // sits in the system prompt behind its own cache point and is reused across messages.
   const last = messages[messages.length - 1];
@@ -91,7 +100,27 @@ ${last.content}`;
    * Runs Martha until she answers. `emit` gets her words as she writes them and a short line for
    * each look-up, so the chat can show progress instead of a spinner (audit item 7).
    */
+  let finished = false;
   async function run(emit?: (e: { t: "text" | "step"; v: string }) => void): Promise<string> {
+    try {
+      const reply = await converse(emit);
+      return reply;
+    } finally {
+      await remember().catch((err) => console.error("chat memory: not saved", String((err as Error).message ?? err)));
+    }
+  }
+
+  /** Keeps this conversation for the next message, or forgets it if the reply didn't finish cleanly. */
+  async function remember() {
+    if (!convo) return;
+    const db = adminClient();
+    const keep = finished ? forStore(messages) : null;
+    if (keep) await db.from("chat_sessions").upsert({ id: convo, messages: keep, updated_at: new Date().toISOString() });
+    else await db.from("chat_sessions").delete().eq("id", convo);
+    await db.from("chat_sessions").delete().lt("updated_at", new Date(Date.now() - 7 * 86_400_000).toISOString());
+  }
+
+  async function converse(emit?: (e: { t: "text" | "step"; v: string }) => void): Promise<string> {
     for (let i = 0; i < 8; i++) {
       const s = claude("chat").beta.messages.stream({
         model,
@@ -116,6 +145,7 @@ ${last.content}`;
       const calls = response.content.filter((b): b is Anthropic.Beta.BetaToolUseBlock => b.type === "tool_use");
       if (response.stop_reason !== "tool_use" || !calls.length) {
         const reply = response.content.filter((b) => b.type === "text").map((b) => (b as Anthropic.Beta.BetaTextBlock).text).join("\n").trim();
+        finished = true;
         return reply || "Done.";
       }
       // Anything she said before a look-up is a preamble: the client clears it when the step starts.

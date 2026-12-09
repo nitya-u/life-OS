@@ -22,6 +22,7 @@ type Recognition = {
 
 const STORE = "haven-martha-turns";
 const DEEP_STORE = "haven-martha-deep";
+const CONVO_STORE = "haven-martha-convo";
 const SUGGESTIONS = [
   "What's waiting on me?",
   "Plan my week",
@@ -45,6 +46,27 @@ export function MarthaPanel({ endpoint = "/api/chat", name = "Martha", suggestio
   // Sonnet by default; Opus for strategic conversations. Remembered for this conversation only.
   const [deep, setDeep] = useState(false);
   const canGoDeep = endpoint === "/api/chat";
+  // Names this conversation so Martha keeps what she looked up between messages; "New chat" changes it.
+  const convoRef = useRef<string | null>(null);
+  const conversation = useCallback(() => {
+    if (!convoRef.current) {
+      try {
+        convoRef.current = sessionStorage.getItem(CONVO_STORE + endpoint) ?? crypto.randomUUID();
+        sessionStorage.setItem(CONVO_STORE + endpoint, convoRef.current);
+      } catch {
+        convoRef.current = null;
+      }
+    }
+    return convoRef.current;
+  }, [endpoint]);
+  const newChat = useCallback(() => {
+    convoRef.current = null;
+    try {
+      sessionStorage.removeItem(CONVO_STORE + endpoint);
+    } catch {}
+    setTurns([]);
+    setMode("chat");
+  }, [endpoint]);
   const [listening, setListening] = useState(false);
   const recRef = useRef<Recognition | null>(null);
   const listRef = useRef<HTMLDivElement>(null);
@@ -91,7 +113,7 @@ export function MarthaPanel({ endpoint = "/api/chat", name = "Martha", suggestio
         const res = await fetch(endpoint, {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ history: next.slice(-16).map(({ role, text }) => ({ role, text })), mode: m, page: path, deep: canGoDeep && deep, stream: canGoDeep }),
+          body: JSON.stringify({ history: next.slice(-16).map(({ role, text }) => ({ role, text })), mode: m, page: path, deep: canGoDeep && deep, stream: canGoDeep, conversation: canGoDeep ? conversation() : undefined }),
         });
         let data: { reply?: string; error?: string; deep?: boolean } = {};
         if (res.ok && res.body && (res.headers.get("content-type") ?? "").includes("ndjson")) {
@@ -137,7 +159,7 @@ export function MarthaPanel({ endpoint = "/api/chat", name = "Martha", suggestio
         setLive(null);
       }
     },
-    [busy, canGoDeep, deep, endpoint, mode, path, router, turns],
+    [busy, canGoDeep, conversation, deep, endpoint, mode, path, router, turns],
   );
 
   useEffect(() => {
@@ -299,8 +321,7 @@ export function MarthaPanel({ endpoint = "/api/chat", name = "Martha", suggestio
               <button
                 className="btn-quiet btn-sm"
                 onClick={() => {
-                  setTurns([]);
-                  setMode("chat");
+                  newChat();
                   setDeep(false);
                 }}
               >
