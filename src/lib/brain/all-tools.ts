@@ -54,7 +54,15 @@ function withinStrictLimits(tools: Anthropic.Beta.BetaToolUnion[]): Anthropic.Be
   });
 }
 
-export const ALL_TOOLS: Anthropic.Beta.BetaToolUnion[] = withinStrictLimits(MERGED);
+/**
+ * The tool list is ~20k tokens and identical on every call, so its last entry carries a one-hour
+ * cache point: chat, Slack and voice all reuse it, whatever system prompt follows (audit item 4).
+ */
+function withCachePoint(tools: Anthropic.Beta.BetaToolUnion[]): Anthropic.Beta.BetaToolUnion[] {
+  return tools.map((t, i) => (i === tools.length - 1 ? ({ ...t, cache_control: { type: "ephemeral", ttl: "1h" } } as Anthropic.Beta.BetaToolUnion) : t));
+}
+
+export const ALL_TOOLS: Anthropic.Beta.BetaToolUnion[] = withCachePoint(withinStrictLimits(MERGED));
 
 export async function runAnyTool(name: string, input: Record<string, unknown>, via: Via = "chat"): Promise<string> {
   if (isLifeTool(name)) return runLifeTool(name, input);

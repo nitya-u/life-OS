@@ -7,6 +7,7 @@ import { ALL_TOOLS, runAnyTool } from "@/lib/brain/all-tools";
 import { knowledgeText } from "@/lib/life/knowledge";
 import { env } from "@/lib/env";
 import { recentActionsLine } from "@/lib/brain/recent-actions";
+import { stepLabel } from "@/lib/brain/step-labels";
 
 export const maxDuration = 300;
 
@@ -76,7 +77,7 @@ ${th ? `From email thread "${th.subject ?? ""}" (thread id ${t.source_thread_id}
 
 export async function POST(req: Request) {
   if (!(await currentOwner())) return NextResponse.json({ error: "unauthorized" }, { status: 401 });
-  const { history, mode, page, task, deep } = (await req.json()) as { history: Turn[]; mode?: string; page?: string; task?: string; deep?: boolean };
+  const { history, mode, page, task, deep, stream } = (await req.json()) as { history: Turn[]; mode?: string; page?: string; task?: string; deep?: boolean; stream?: boolean };
   if (!Array.isArray(history) || !history.length) return NextResponse.json({ error: "empty" }, { status: 400 });
 
   const [{ data: businesses }, knowledge, focus] = await Promise.all([
@@ -104,41 +105,78 @@ ${last.content}`;
   const model = deep ? env.deepModel() : env.claudeModel();
   const effort = deep ? "high" : mode === "discovery" ? "medium" : "low";
 
-  for (let i = 0; i < 8; i++) {
-    const response = await claude("chat").beta.messages.create({
-      model,
-      max_tokens: deep ? 8192 : 4096,
-      ...FALLBACK,
-      output_config: { effort },
-      // Cache points: tools + persona (same for every chat), knowledge (same until Nitya's data
-      // changes), and the whole conversation so far (reused by each tool step inside this reply).
-      system: [
-        { type: "text", text: system, cache_control: { type: "ephemeral" } },
-        { type: "text", text: `<knowledge>\n${knowledge}\n</knowledge>`, cache_control: { type: "ephemeral" } },
-      ],
-      cache_control: { type: "ephemeral" },
-      tools,
-      messages,
-    });
-    if (response.stop_reason === "refusal") return NextResponse.json({ reply: "I can't help with that one." });
-    messages.push({ role: "assistant", content: response.content });
-    const calls = response.content.filter((b): b is Anthropic.Beta.BetaToolUseBlock => b.type === "tool_use");
-    if (response.stop_reason !== "tool_use" || !calls.length) {
-      const reply = response.content.filter((b) => b.type === "text").map((b) => (b as Anthropic.Beta.BetaTextBlock).text).join("\n").trim();
-      return NextResponse.json({ reply: reply || "Done.", deep: !!deep });
+  /**
+   * Runs Martha until she answers. `emit` gets her words as she writes them and a short line for
+   * each look-up, so the chat can show progress instead of a spinner (audit item 7).
+   */
+  async function run(emit?: (e: { t: "text" | "step"; v: string }) => void): Promise<string> {
+    for (let i = 0; i < 8; i++) {
+      const s = claude("chat").beta.messages.stream({
+        model,
+        max_tokens: deep ? 8192 : 4096,
+        ...FALLBACK,
+        output_config: { effort },
+        // Cache points: tools (one hour, see all-tools.ts) + persona (one hour; both are the same for
+        // every chat), knowledge (same until Nitya's data changes), and the whole conversation so far
+        // (reused by each tool step inside this reply).
+        system: [
+          { type: "text", text: system, cache_control: { type: "ephemeral", ttl: "1h" } },
+          { type: "text", text: `<knowledge>\n${knowledge}\n</knowledge>`, cache_control: { type: "ephemeral" } },
+        ],
+        cache_control: { type: "ephemeral" },
+        tools,
+        messages,
+      });
+      if (emit) s.on("text", (v) => emit({ t: "text", v }));
+      const response = await s.finalMessage();
+      if (response.stop_reason === "refusal") return "I can't help with that one.";
+      messages.push({ role: "assistant", content: response.content });
+      const calls = response.content.filter((b): b is Anthropic.Beta.BetaToolUseBlock => b.type === "tool_use");
+      if (response.stop_reason !== "tool_use" || !calls.length) {
+        const reply = response.content.filter((b) => b.type === "text").map((b) => (b as Anthropic.Beta.BetaTextBlock).text).join("\n").trim();
+        return reply || "Done.";
+      }
+      // Anything she said before a look-up is a preamble: the client clears it when the step starts.
+      emit?.({ t: "step", v: stepLabel(calls.map((c) => c.name)) });
+      const results = await Promise.all(
+        calls.map(async (c): Promise<Anthropic.Beta.BetaToolResultBlockParam> => {
+          try {
+            const input = c.input as Record<string, unknown>;
+            const content = await runAnyTool(c.name, input, "chat");
+            return { type: "tool_result", tool_use_id: c.id, content };
+          } catch (err) {
+            return { type: "tool_result", tool_use_id: c.id, content: String((err as Error).message ?? err), is_error: true };
+          }
+        }),
+      );
+      messages.push({ role: "user", content: results });
     }
-    const results = await Promise.all(
-      calls.map(async (c): Promise<Anthropic.Beta.BetaToolResultBlockParam> => {
-        try {
-          const input = c.input as Record<string, unknown>;
-          const content = await runAnyTool(c.name, input, "chat");
-          return { type: "tool_result", tool_use_id: c.id, content };
-        } catch (err) {
-          return { type: "tool_result", tool_use_id: c.id, content: String((err as Error).message ?? err), is_error: true };
-        }
-      }),
-    );
-    messages.push({ role: "user", content: results });
+    return "That took too many steps. Try asking more specifically.";
   }
-  return NextResponse.json({ reply: "That took too many steps. Try asking more specifically." });
+
+  if (!stream) return NextResponse.json({ reply: await run(), deep: !!deep });
+
+  // One JSON object per line: {t:"text"|"step", v} while she works, then {t:"done", reply, deep}.
+  const enc = new TextEncoder();
+  const body = new ReadableStream<Uint8Array>({
+    async start(controller) {
+      const send = (o: unknown) => {
+        try {
+          controller.enqueue(enc.encode(`${JSON.stringify(o)}\n`));
+        } catch {
+          // the reader went away; keep working so tools that already started still finish
+        }
+      };
+      try {
+        send({ t: "done", reply: await run(send), deep: !!deep });
+      } catch (err) {
+        console.error("chat stream failed", err);
+        send({ t: "done", reply: "I couldn't finish that just now. Try again in a moment.", error: true });
+      }
+      try {
+        controller.close();
+      } catch {}
+    },
+  });
+  return new Response(body, { headers: { "Content-Type": "application/x-ndjson; charset=utf-8", "Cache-Control": "no-store, no-transform", "X-Accel-Buffering": "no" } });
 }

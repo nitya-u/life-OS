@@ -39,6 +39,8 @@ export function MarthaPanel({ endpoint = "/api/chat", name = "Martha", suggestio
   const [turns, setTurns] = useState<Turn[]>([]);
   const [text, setText] = useState("");
   const [busy, setBusy] = useState(false);
+  // What Martha has written so far in the reply in progress, or the look-up she is on.
+  const [live, setLive] = useState<{ text: string; step: string | null } | null>(null);
   const [mode, setMode] = useState<Mode>("chat");
   // Sonnet by default; Opus for strategic conversations. Remembered for this conversation only.
   const [deep, setDeep] = useState(false);
@@ -68,6 +70,10 @@ export function MarthaPanel({ endpoint = "/api/chat", name = "Martha", suggestio
   }, [turns, endpoint]);
 
   useEffect(() => {
+    if (live) listRef.current?.scrollTo({ top: listRef.current.scrollHeight });
+  }, [live]);
+
+  useEffect(() => {
     try {
       sessionStorage.setItem(DEEP_STORE + endpoint, deep ? "1" : "0");
     } catch {}
@@ -85,15 +91,50 @@ export function MarthaPanel({ endpoint = "/api/chat", name = "Martha", suggestio
         const res = await fetch(endpoint, {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ history: next.slice(-16).map(({ role, text }) => ({ role, text })), mode: m, page: path, deep: canGoDeep && deep }),
+          body: JSON.stringify({ history: next.slice(-16).map(({ role, text }) => ({ role, text })), mode: m, page: path, deep: canGoDeep && deep, stream: canGoDeep }),
         });
-        const data = (await res.json()) as { reply?: string; error?: string; deep?: boolean };
+        let data: { reply?: string; error?: string; deep?: boolean } = {};
+        if (res.ok && res.body && (res.headers.get("content-type") ?? "").includes("ndjson")) {
+          // Martha's words arrive as she writes them; a look-up shows as a short status line.
+          const reader = res.body.getReader();
+          const dec = new TextDecoder();
+          let buf = "";
+          let partial = "";
+          for (;;) {
+            const { value, done } = await reader.read();
+            if (done) break;
+            buf += dec.decode(value, { stream: true });
+            let nl: number;
+            while ((nl = buf.indexOf("\n")) >= 0) {
+              const line = buf.slice(0, nl).trim();
+              buf = buf.slice(nl + 1);
+              if (!line) continue;
+              let ev: { t: string; v?: string; reply?: string; deep?: boolean };
+              try {
+                ev = JSON.parse(line);
+              } catch {
+                continue;
+              }
+              if (ev.t === "text") {
+                partial += ev.v ?? "";
+                setLive({ text: partial, step: null });
+              } else if (ev.t === "step") {
+                partial = "";
+                setLive({ text: "", step: ev.v ?? "Looking that up" });
+              } else if (ev.t === "done") data = { reply: ev.reply, deep: ev.deep };
+            }
+          }
+          if (!data.reply) data = { reply: partial || undefined };
+        } else {
+          data = (await res.json()) as typeof data;
+        }
         setTurns([...next, { role: "assistant", text: data.reply ?? data.error ?? "Something went wrong.", deep: data.deep || undefined }]);
         router.refresh();
       } catch {
         setTurns([...next, { role: "assistant", text: "I couldn't reach Haven just now. Try again in a moment." }]);
       } finally {
         setBusy(false);
+        setLive(null);
       }
     },
     [busy, canGoDeep, deep, endpoint, mode, path, router, turns],
@@ -291,7 +332,12 @@ export function MarthaPanel({ endpoint = "/api/chat", name = "Martha", suggestio
               {t.deep && <span className="mt-1 block text-[11px] text-faint">Opus</span>}
             </div>
           ))}
-          {busy && <p className="animate-pulse text-sm text-muted">{name} is thinking…</p>}
+          {busy && live?.text && (
+            <div className="max-w-[92%] whitespace-pre-wrap">
+              <Linked text={live.text} />
+            </div>
+          )}
+          {busy && !live?.text && <p className="animate-pulse text-sm text-muted">{live?.step ? `${live.step}…` : `${name} is thinking…`}</p>}
         </div>
 
         <form
