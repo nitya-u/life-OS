@@ -66,7 +66,7 @@ private struct TabBar: View {
                 item(.dashboard, "Dashboard", "square.grid.2x2")
                 item(.work, "Work", "checklist")
                 item(.health, "Health", "heart")
-                martha.padding(.vertical, 6)
+                marthaItem
                 item(.money, "Money", "indianrupeesign.circle")
                 item(.life, "Life", "house")
                 Spacer(minLength: 0)
@@ -89,6 +89,26 @@ private struct TabBar: View {
             .background(.bar)
             .overlay(alignment: .top) { Divider() }
         }
+    }
+
+    /// In the side rail Martha is a plain item, the same size as the others (Nitya, 10 Dec).
+    private var marthaItem: some View {
+        Button { model.openMartha() } label: {
+            VStack(spacing: 3) {
+                Image("TabLogo")
+                    .renderingMode(.template)
+                    .resizable()
+                    .scaledToFit()
+                    .frame(width: 20, height: 20)
+                Text("Martha").font(.system(size: 10)).lineLimit(1)
+            }
+            .foregroundStyle(Color.secondary)
+            .frame(maxWidth: 68)
+            .padding(.vertical, 8)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("Ask Martha")
     }
 
     private var martha: some View {
