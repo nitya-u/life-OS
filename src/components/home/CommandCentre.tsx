@@ -240,7 +240,7 @@ export function CommandCentre(p: CommandCentreProps) {
                   <OpenMartha className="grid h-6 w-6 place-items-center rounded-md text-muted hover:bg-hover hover:text-ink" prompt="Put this on my calendar: " >
                     <Icon.plus size={ICON} />
                   </OpenMartha>
-                  {more("/week", "Week")}
+                  {more("/tasks?cal=week", "Week")}
                 </Acts>
               }
             />
@@ -406,14 +406,14 @@ export function CommandCentre(p: CommandCentreProps) {
           )}
         </section>
         <section className="card bento 2xl:col-span-4">
-          <CardHead icon={<Icon.building size={14} />} title="Businesses" right={more("/priorities", "Priorities")} />
+          <CardHead icon={<Icon.building size={14} />} title="Businesses" right={more("/tasks", "Priorities")} />
           <ul className="space-y-3.5">
             {p.pulse.map((b) => {
               const st = STATUS[b.status ?? ""] ?? { word: "Not set", color: "var(--faint)" };
               const open = b.overdue + b.today + b.week + b.long + b.team + b.replies;
               return (
                 <li key={b.slug}>
-                  <Link href={`/b/${b.slug}`} className="block">
+                  <Link href={`/tasks?biz=${b.slug}`} className="block">
                     <div className="mb-1 flex items-baseline justify-between gap-2 text-[13px]">
                       <span className="truncate">{b.name}</span>
                       <span className="shrink-0 text-[11px]">
@@ -547,12 +547,12 @@ export function CommandCentre(p: CommandCentreProps) {
           </p>
         </section>
         <section className="card bento 2xl:col-span-4">
-          <CardHead icon={<Icon.week size={14} />} title="This week's balance" right={more("/week", "Plan")} />
+          <CardHead icon={<Icon.week size={14} />} title="This week's balance" right={more("/tasks?cal=week", "Plan")} />
           <BalanceBars planned={p.balance.planned} actual={p.balance.actual} target={p.balance.target} />
           {!p.balance.hasPlan && (
             <p className="mt-3 text-xs text-muted">
               No plan yet this week.{" "}
-              <Link href="/week" className="underline">
+              <Link href="/tasks?cal=week" className="underline">
                 Ask Martha to draft one
               </Link>
             </p>

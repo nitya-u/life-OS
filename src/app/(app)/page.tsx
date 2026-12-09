@@ -77,10 +77,10 @@ async function HomeContent() {
       sub: overdue ? <span className="text-warn">{overdue} due now</span> : cash.dueCount ? `${money(cash.left, "INR", true)} left this month` : "Add on Money",
       bar: cash.dueCount ? { pct: (cash.paidCount / cash.dueCount) * 100, color: "var(--good)" } : undefined,
     },
-    { href: "/week", label: "This week", value: balance.plan ? `${Math.round(actualH)}h` : "No plan", sub: balance.plan ? `of ${Math.round(plannedH)}h planned` : "Ask Martha to draft", bar: balance.plan && plannedH ? { pct: (actualH / plannedH) * 100, color: "var(--goal)" } : undefined },
+    { href: "/tasks?cal=week", label: "This week", value: balance.plan ? `${Math.round(actualH)}h` : "No plan", sub: balance.plan ? `of ${Math.round(plannedH)}h planned` : "Ask Martha to draft", bar: balance.plan && plannedH ? { pct: (actualH / plannedH) * 100, color: "var(--goal)" } : undefined },
     { href: "/goals", label: "Quests", value: quests.length ? `${quests.length} active` : "None yet", sub: quests[0]?.title ?? "Set with Martha" },
-    { href: "/delegate", label: "Hand off", value: sugg.length ? `${sugg.length} ideas` : "—", sub: sugg[0]?.tasks?.title ?? "Martha is learning" },
-    ...(requests.length ? [{ href: "/household", label: "From Aishu", value: `${requests.length} open`, sub: requests[0]?.body }] : []),
+    { href: "/tasks?tab=team", label: "Hand off", value: sugg.length ? `${sugg.length} ideas` : "—", sub: sugg[0]?.tasks?.title ?? "Martha is learning" },
+    ...(requests.length ? [{ href: "/life", label: "From Aishu", value: `${requests.length} open`, sub: requests[0]?.body }] : []),
   ];
 
   return (

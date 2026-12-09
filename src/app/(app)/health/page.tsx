@@ -4,6 +4,7 @@ import { PageHeader, Section, Empty } from "@/components/ui/Page";
 import { Bar } from "@/components/ui/Ring";
 import { Submit } from "@/components/ui/Submit";
 import { OpenMartha } from "@/components/martha/OpenMartha";
+import { AskBar } from "@/components/martha/AskBar";
 import { PhotoForm } from "@/components/health/PhotoForm";
 import { PushToggle } from "@/components/health/PushToggle";
 import { WaterPrompt } from "@/components/health/WaterPrompt";
@@ -16,7 +17,7 @@ import { currentOwner } from "@/lib/supabase/server";
 import { addDays, dayLabel, weekStartIST, ymdIST } from "@/lib/life/format";
 import { fmtTime } from "@/lib/time";
 import { dayStats, dayBounds, getProfile, isGym, isSport, trainingCounts, weightSeries } from "@/lib/health/stats";
-import { addWater, addProgressPhoto, deleteMeal, deleteProgressPhoto, logBody, logMeal, reviewWeekNow, undoWater, toggleWaterReminders } from "./actions";
+import { addWater, addProgressPhoto, deleteMeal, deleteProgressPhoto, logMeal, reviewWeekNow, undoWater, toggleWaterReminders } from "./actions";
 
 const DOW = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"];
 const L = (ml: number) => `${Math.round(ml / 100) / 10}`;
@@ -233,10 +234,9 @@ async function HealthContent() {
               </li>
             ))}
           </ul>
-          <PhotoForm action={logMeal} className="mt-3" photoLabel="📷 Photo" pendingLabel="Estimating…">
-            <input name="description" placeholder="What did you eat?" className="field min-w-0 flex-1" aria-label="Meal" />
-          </PhotoForm>
-          <p className="mt-2 text-[11px] text-muted">Snap a photo or type it. Martha estimates calories and macros.</p>
+          {/* Logging is a message to Martha (Nitya, 9 Dec: conversational, no forms). A plate photo still works. */}
+          <AskBar className="mt-3" mode="health" lead="Log this meal (estimate calories and macros):" placeholder="Tell Martha what you ate" />
+          <PhotoForm action={logMeal} requirePhoto className="mt-2" photoLabel="📷 Or snap your plate" pendingLabel="Estimating…" />
         </Section>
 
         {/* Water */}
@@ -312,13 +312,8 @@ async function HealthContent() {
               Body fat {fats.at(-1)!.body_fat_pct}% ({dayLabel(fats.at(-1)!.measured_on, { day: "numeric", month: "short" })}){profile.target_body_fat_pct ? ` · goal ${profile.target_body_fat_pct}%` : ""}
             </p>
           )}
-          <form action={logBody} className="mt-3 flex flex-wrap gap-2">
-            <input name="weight_kg" inputMode="decimal" placeholder="Weight kg" className="field w-24 flex-1" aria-label="Weight in kg" />
-            <input name="body_fat_pct" inputMode="decimal" placeholder="Fat %" className="field w-20" aria-label="Body fat percent" />
-            <input name="waist_cm" inputMode="decimal" placeholder="Waist cm" className="field w-24" aria-label="Waist in cm" />
-            <Submit className="btn-quiet">Log</Submit>
-          </form>
-          <p className="mt-2 text-[11px] text-muted">Weigh in once a week, same time, before breakfast. Or just tell Martha.</p>
+          <AskBar className="mt-3" mode="health" lead="Log my body measurement:" placeholder="e.g. 69.2 kg this morning, waist 84" />
+          <p className="mt-2 text-[11px] text-muted">Weigh in once a week, same time, before breakfast.</p>
         </Section>
 
         {/* Progress photos */}
