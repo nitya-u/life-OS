@@ -14,7 +14,7 @@ const PROTOCOLS = ["2025-11-25", "2025-06-18", "2025-03-26"];
 
 type Rpc = { jsonrpc: "2.0"; id?: string | number | null; method: string; params?: Record<string, unknown> };
 
-/** Every tool Martha has in the app (tasks, plans, health, money, calls included), in MCP's shape. */
+/** Every tool Martha has in the app (tasks, plans, health, money included), in MCP's shape. */
 function toolList() {
   return ALL_TOOLS.flatMap((t) => {
     const tool = t as { name?: string; description?: string; input_schema?: Record<string, unknown> };

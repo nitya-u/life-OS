@@ -50,7 +50,7 @@ export async function connectionStatus(): Promise<ConnectorStatus[]> {
       notionDbs ? (notionHook ? `Webhook verification token: ${notionHook.token}` : "Databases created") : 'Share a page named "Haven" with the integration',
     ),
     build("whoop", "Whoop", "Recovery, sleep, strain and workouts", "whoop", ["WHOOP_CLIENT_ID", "WHOOP_CLIENT_SECRET"], "/api/whoop/connect"),
-    build("voice", "Voice and calls", "Talk to Martha in the app; Martha can ring your phone", null, ["ELEVENLABS_API_KEY", "ELEVENLABS_AGENT_ID", "VOICE_LLM_SECRET"], null),
+    build("voice", "Voice", "Talk to Martha in the app", null, ["OPENAI_API_KEY", "VOICE_LLM_SECRET"], null),
     build("vault", "Personal documents", "Passport, PAN, bank details and scans, kept in Notion > Documents", null, ["NOTION_TOKEN"], null),
   ];
 }

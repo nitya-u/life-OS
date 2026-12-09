@@ -20,7 +20,6 @@ const GROUPS: { title: string; items: { href: string; label: string; sub: string
       { href: "/money", label: "Money", sub: "Personal and household", icon: "money" },
       { href: "/household", label: "Household", sub: "Shared records and requests", icon: "home2" },
       { href: "/journal", label: "Journal", sub: "Today's entry and notes", icon: "journal" },
-      { href: "/call-me", label: "Call me", sub: "Martha rings your phone", icon: "mic" },
       { href: "/martha", label: "What Martha knows", sub: "Teach her your habits", icon: "brain" },
       { href: "/vault", label: "Documents", sub: "ID documents, kept in Notion", icon: "lock" },
     ],

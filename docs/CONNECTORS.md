@@ -16,7 +16,7 @@ plus webhooks for near-instant updates.
 | Notion | `NOTION_TOKEN` | share a page named **Haven** with the integration | `/api/webhooks/notion` |
 | Whoop | `WHOOP_CLIENT_ID`, `WHOOP_CLIENT_SECRET` | `/api/whoop/connect` | `/api/webhooks/whoop` |
 | Gemini meeting notes | none (uses the Google accounts' Drive scope) | automatic | none (polled) |
-| Voice | `ELEVENLABS_API_KEY`, `ELEVENLABS_AGENT_ID`, `VOICE_LLM_SECRET` (+ `ELEVENLABS_PHONE_NUMBER_ID`, `NITYA_PHONE` for calls; `CALL_ME_SECRET` for the one-tap shortcut) | app: `/api/voice/session` | ElevenLabs calls `/api/voice/llm/v1/chat/completions` |
+| Voice (in the app only) | `OPENAI_API_KEY`, `VOICE_LLM_SECRET` (optional `OPENAI_REALTIME_MODEL`, `OPENAI_REALTIME_VOICE`) | app: `/api/voice/openai/session` | OpenAI calls `/api/voice/mcp` for tools |
 | Claude app | none | add `https://www.nityaumat.com/api/mcp` as a custom connector | none |
 
 ## ClickUp
@@ -48,14 +48,10 @@ developer.whoop.com > Create app. Redirect URL `https://www.nityaumat.com/api/wh
 webhook URL `https://www.nityaumat.com/api/webhooks/whoop` (v2), all read scopes plus offline.
 Copy Client ID/Secret into Vercel, then Settings > Connect Whoop. 30 days are backfilled.
 
-## Voice (ElevenLabs)
-1. Create an ElevenLabs agent (Creator plan). LLM: **Custom LLM**, server URL
-   `https://www.nityaumat.com/api/voice/llm/v1`, model id `martha`, API key = a new secret whose
-   value equals `VOICE_LLM_SECRET` (generate with `openssl rand -base64 32`).
-2. Pick Martha's voice; first message e.g. "Hi Nitya, it's Martha."
-3. Copy the agent id into `ELEVENLABS_AGENT_ID` and an API key into `ELEVENLABS_API_KEY`.
-4. Calls: buy a Twilio number, import it in ElevenLabs (Phone Numbers), copy its id into
-   `ELEVENLABS_PHONE_NUMBER_ID`, and Nitya's mobile (E.164, e.g. +91...) into `NITYA_PHONE`.
+## Voice (in the app)
+Martha talks through OpenAI's Realtime API from the Talk page and the "Call" buttons (WebRTC in the
+browser). Add `OPENAI_API_KEY` and `VOICE_LLM_SECRET` (`openssl rand -base64 32`) in Vercel. There is no
+phone calling: the Twilio and ElevenLabs paths were removed on 9 Dec 2026.
 Martha never reads vault numbers aloud.
 
 ## Personal documents

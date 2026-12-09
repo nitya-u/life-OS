@@ -2,7 +2,7 @@ import { NextResponse, type NextRequest } from "next/server";
 import { createServerClient } from "@supabase/ssr";
 
 const PARTNER = ["/p", "/api/partner"];
-const PUBLIC = ["/welcome", "/login", "/auth/", "/privacy", "/terms", "/api/jobs", "/api/webhooks", "/api/widget", "/api/mcp", "/.well-known", "/api/voice/llm", "/api/voice/call", "/api/voice/mcp", "/api/voice/openai/webhook", "/manifest.webmanifest", "/sw.js", "/icon"];
+const PUBLIC = ["/welcome", "/login", "/auth/", "/privacy", "/terms", "/api/jobs", "/api/webhooks", "/api/widget", "/api/mcp", "/.well-known", "/api/voice/mcp", "/manifest.webmanifest", "/sw.js", "/icon"];
 
 /**
  * Refreshes the Supabase session cookie. Signed-out visitors see the public landing page at "/"

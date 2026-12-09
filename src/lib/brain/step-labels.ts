@@ -9,7 +9,6 @@ const LABELS: [RegExp, string][] = [
   [/^(create_task|complete_task|reopen_task|not_a_task|set_task_horizon|quick_note)$/, "Updating your tasks"],
   [/^(delegate_task|suggest_delegations|find_person)$/, "Sorting out who should take it"],
   [/^(draft_message|send_draft|answer_partner)$/, "Writing the message"],
-  [/^call_person$/, "Placing the call"],
   [/^(health_today|health_week|review_health_week|fitness_profile)$/, "Checking your health data"],
   [/^(log_meal|log_workout|log_water|log_body_metric|save_fitness_profile|save_health_plan)$/, "Updating your health log"],
   [/^(money_summary)$/, "Checking your money"],
