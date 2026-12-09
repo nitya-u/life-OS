@@ -286,6 +286,7 @@ export function MarthaPanel({ endpoint = "/api/chat", name = "Martha", suggestio
         type="button"
         onClick={() => setOpen(true)}
         aria-label={`Ask ${name}`}
+        data-web-chrome
         className="fixed bottom-[max(1.25rem,env(safe-area-inset-bottom))] right-[max(1.25rem,env(safe-area-inset-right))] z-40 hidden items-center gap-2 rounded-full border border-line bg-raised px-4 py-2.5 text-sm shadow-lg hover:bg-surface lg:flex"
       >
         <Icon.mic size={16} /> Ask {name}
