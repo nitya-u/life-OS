@@ -1,5 +1,6 @@
 "use client";
 import { useCallback, useEffect, useRef, useState } from "react";
+import { toolFollowUp } from "@/lib/voice/followup";
 
 export type CallState = "idle" | "connecting" | "live" | "error";
 
@@ -68,8 +69,11 @@ export function useMarthaCall(onTurnDone?: () => void) {
         if (!Object.keys(marks).length) return;
         void fetch("/api/voice/timing", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ turn, marks, tools: toolNames }), keepalive: true }).catch(() => {});
       };
+      const followUp = toolFollowUp();
       events.onmessage = (m) => {
-        const e = JSON.parse(m.data as string) as { type: string; delta?: string; transcript?: string; item?: { type?: string; name?: string } };
+        const e = JSON.parse(m.data as string) as { type: string; delta?: string; transcript?: string; item_id?: string; item?: { id?: string; type?: string; name?: string } };
+        // After a tool call finishes the model stays silent unless asked to carry on.
+        if (followUp.onEvent(e) && events.readyState === "open") events.send(JSON.stringify({ type: "response.create" }));
         if (e.type === "input_audio_buffer.speech_stopped") {
           turn++;
           t0 = performance.now();
