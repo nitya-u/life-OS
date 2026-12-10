@@ -3,6 +3,7 @@ import type Anthropic from "@anthropic-ai/sdk";
 import { adminClient } from "../supabase/admin";
 import { indexItem, searchEverything } from "../search-index";
 import { dueToTimestamp } from "./extract-prompt";
+import { parseEatenAt, istLabel } from "../health/eaten-at";
 import { findNotionPages, readNotionPage } from "../notion/index-all";
 
 const str = { type: "string" } as const;
@@ -34,9 +35,16 @@ export const CHAT_TOOLS: Anthropic.Beta.BetaToolUnion[] = [
   },
   {
     name: "log_meal",
-    description: "Log something Nitya ate. Estimate calories and macros when he doesn't give them.",
+    description: "Log something Nitya ate. Estimate calories and macros when he doesn't give them. Set eaten_at whenever he ate it earlier than now, so it counts on the right day: he often logs late at night after midnight, and \"yesterday at 11pm\" or \"dinner last night\" belongs to the previous date.",
     strict: true,
-    input_schema: obj({ description: str, est_calories: nnum, protein_g: nnum, carbs_g: nnum, fat_g: nnum }),
+    input_schema: obj({
+      description: { ...str, description: "What he ate, without the time (eaten_at holds that)" },
+      est_calories: nnum,
+      protein_g: nnum,
+      carbs_g: nnum,
+      fat_g: nnum,
+      eaten_at: { ...nstr, description: "When he ate it, IST local time as YYYY-MM-DDTHH:MM (e.g. at 1 AM on 10 Dec, \"yesterday 11pm\" = 2026-12-09T23:00). Null if he's eating it now or just ate." },
+    }),
   },
   {
     name: "log_workout",
@@ -112,14 +120,24 @@ export async function runChatTool(name: string, input: Input): Promise<string> {
       return JSON.stringify(data ?? []);
     }
     case "log_meal": {
+      const when = parseEatenAt(input.eaten_at);
+      if (!when.ok) return `Not logged: ${when.error}`;
       const { data, error } = await db
         .from("meals")
-        .insert({ description: String(input.description), est_calories: input.est_calories, protein_g: input.protein_g, carbs_g: input.carbs_g, fat_g: input.fat_g, source: "chat" })
+        .insert({
+          description: String(input.description),
+          est_calories: input.est_calories,
+          protein_g: input.protein_g,
+          carbs_g: input.carbs_g,
+          fat_g: input.fat_g,
+          source: "chat",
+          ...(when.at ? { eaten_at: when.at.toISOString() } : {}),
+        })
         .select("id, eaten_at")
         .single();
       if (error) throw error;
       await indexItem({ source: "meals", sourceId: data.id, text: `Meal: ${input.description}`, occurredAt: data.eaten_at });
-      return "Meal logged.";
+      return when.at ? `Meal logged for ${istLabel(when.at)} IST (counts toward that day).` : "Meal logged.";
     }
     case "log_workout": {
       const { data, error } = await db
