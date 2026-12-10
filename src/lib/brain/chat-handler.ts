@@ -8,7 +8,7 @@ import { knowledgeText } from "@/lib/life/knowledge";
 import { env } from "@/lib/env";
 import { recentActionsLine } from "@/lib/brain/recent-actions";
 import { stepLabel } from "@/lib/brain/step-labels";
-import { forStore, resumable } from "@/lib/brain/chat-memory";
+import { forStore, freshHistory, resumable, type ScreenTurn } from "@/lib/brain/chat-memory";
 import { MARTHA as SYSTEM } from "@/lib/brain/martha";
 
 const MODES: Record<string, string> = {
@@ -36,7 +36,7 @@ Finish with save_compass onboarding_step done, a two-line summary, and offer to 
   recalibrate: `RECALIBRATE MODE. Nitya is explaining a changing scenario (a deal, a crisis, travel, a hire, a slow month). Understand it, then: save it as context with remember (valid_until if temporary), update business priorities/focus with set_business_priority, adjust quests if needed, and offer to redraft the week with that instruction.`,
 };
 
-type Turn = { role: "user" | "assistant"; text: string };
+type Turn = ScreenTurn;
 
 /** The task Nitya is chatting about, with where it came from. */
 async function taskFocus(id: string) {
@@ -74,7 +74,11 @@ export async function handleChat(req: Request) {
   // Continue from the stored turns when they're recent and sound; otherwise rebuild from the text
   // on screen, as before (a fresh start after 30 idle minutes, so old look-ups aren't trusted).
   const prior = resumable(saved.data as { messages: unknown; updated_at: string } | null, Date.now());
-  const typed = history.map((t): Anthropic.Beta.BetaMessageParam => ({ role: t.role, content: t.text }));
+  // Rebuilding from the screen: leave out turns from an earlier day, so an old "cancel gym today"
+  // isn't read as today's request, and date the ones kept.
+  const row = saved.data as { updated_at: string } | null;
+  const onScreen = prior ? history : freshHistory(history, row ? Date.parse(row.updated_at) : null, Date.now());
+  const typed = onScreen.map((t): Anthropic.Beta.BetaMessageParam => ({ role: t.role, content: t.text }));
   while (typed.length > 1 && typed[0].role !== "user") typed.shift();
   const messages: Anthropic.Beta.BetaMessageParam[] = prior ? [...prior, typed[typed.length - 1]] : typed;
   // Volatile context (time, page, task) goes in the latest user turn; knowledge rarely changes, so it

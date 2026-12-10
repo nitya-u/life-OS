@@ -33,7 +33,7 @@ export const ACTION_TOOLS: Anthropic.Beta.BetaToolUnion[] = [
   {
     name: "calendar_change",
     description:
-      "Create, move or cancel a calendar event on any of Nitya's calendars. Get event_id from the calendar tool. Times are IST as YYYY-MM-DDTHH:MM. For move, give the new start (end keeps the same length if null). For create, account_email picks the calendar (null = personal). Invitees get updates. Do it straight away when Nitya directly asked for this change; ask first only if you're suggesting it yourself or it would cancel/move a meeting with other people he didn't mention.",
+      "Create, move or cancel a calendar event on any of Nitya's calendars. Get event_id from the calendar tool. Times are IST as YYYY-MM-DDTHH:MM. For move, give the new start (end keeps the same length if null). For create, account_email picks the calendar (null = personal). To block time for tasks use schedule_tasks instead. Invitees get updates. Do it straight away when Nitya directly asked for this change; ask first only if you're suggesting it yourself or it would cancel/move a meeting with other people he didn't mention.",
     strict: true,
     input_schema: obj({
       action: { type: "string", enum: ["create", "move", "cancel"] },

@@ -7,6 +7,8 @@ import { triageTasks } from "../life/triage";
 import { weekStartIST, ymdIST } from "../life/format";
 import { LANES } from "../life/lanes";
 import { delegateTaskTo } from "../life/delegate";
+import { scheduleTasks } from "../life/timeblock-run";
+import { logAction } from "./recent-actions";
 import { moneyMonth } from "../life/data";
 import { logIncome, markFixedPaid, type IncomeKind } from "../money/book";
 
@@ -123,6 +125,18 @@ export const LIFE_TOOLS: Anthropic.Beta.BetaToolUnion[] = [
     description: "Hand a task to a team member: marks it waiting on them and assigns it in ClickUp when the task is there. Tasks from Nitya's ClickUp list (Nitya's Tasks) only go to Rahela with a brief; she passes them on and reports back, so naming someone else routes it to her for them.",
     strict: true,
     input_schema: obj({ task: { ...str, description: "Task id or words from its title" }, person_name: str, brief: { ...nstr, description: "A short brief for the person (what done looks like, deadline), or null" } }),
+  },
+  {
+    name: "schedule_tasks",
+    description:
+      "Block time on Nitya's calendar for his own tasks (from list_tasks 'mine'). Use this, not calendar_change, whenever he asks to put tasks on his calendar or plan them into his day. Haven's scheduler finds the earliest free slots from now around every calendar (meetings, lunch, gym, family, other blocks) inside his working hours, puts each on that business's calendar, and moves the blocks by itself if a meeting later lands on them. Tasks handed off to Rahela or the team are refused. Say back the times it returns; if something didn't fit, say so.",
+    strict: true,
+    input_schema: obj({
+      items: {
+        type: "array",
+        items: obj({ task: { ...str, description: "Task id from list_tasks" }, minutes: { type: "integer", description: "How long to block, 15 to 240" } }),
+      },
+    }),
   },
   {
     name: "complete_task",
@@ -354,6 +368,36 @@ export async function runLifeTool(name: string, input: Input): Promise<string> {
       if (!person) return `I don't have ${input.person_name} in the team list yet.`;
       const note = await delegateTaskTo(task.id, person.id, (input.brief as string | null) ?? null);
       return note.includes("Sent to Rahela") ? `"${task.title}" is with Rahela.${note}` : `"${task.title}" is now with ${person.name}.${note}`;
+    }
+    case "schedule_tasks": {
+      const items = (Array.isArray(input.items) ? input.items : []) as { task: string; minutes: number }[];
+      const found = await Promise.all(items.map(async (i) => ({ i, t: await findTask(String(i.task)).catch(() => null) })));
+      const ids = found.filter((f) => f.t).map((f) => f.t!.id);
+      const { data: rows } = ids.length
+        ? await db.from("tasks").select("id, title, owner, status, assignee:people!tasks_assignee_id_fkey(name)").in("id", ids)
+        : { data: [] };
+      const byId = new Map((rows ?? []).map((r) => [r.id, r as unknown as { id: string; title: string; owner: string | null; status: string; assignee: { name: string } | null }]));
+      const refused: string[] = [];
+      const missing: string[] = [];
+      const go: { id: string; minutes: number }[] = [];
+      for (const { i, t } of found) {
+        const r = t ? byId.get(t.id) : undefined;
+        if (!r) missing.push(String(i.task));
+        else if (r.owner === "someone_else") refused.push(`${r.title} (someone else's work he's tracking)`);
+        else if (r.owner === "delegate" || r.status === "waiting" || (r.assignee?.name && !/\bnitya\b/i.test(r.assignee.name)))
+          refused.push(`${r.title} (handed off to ${r.assignee?.name ?? "the team"})`);
+        else go.push({ id: r.id, minutes: Math.max(15, Math.min(240, Number(i.minutes) || 30)) });
+      }
+      const res = go.length ? await scheduleTasks(go) : null;
+      const when = (iso: string) => new Intl.DateTimeFormat("en-GB", { timeZone: "Asia/Kolkata", weekday: "short", day: "numeric", month: "short", hour: "numeric", minute: "2-digit" }).format(new Date(iso));
+      for (const p of res?.placed ?? []) await logAction(`Calendar: Blocked "${p.title}" on ${when(p.starts_at)} (${p.calendar}).`);
+      return JSON.stringify({
+        placed: (res?.placed ?? []).map((p) => ({ title: p.title, start: when(p.starts_at), end: when(p.ends_at), calendar: p.calendar, ...(p.late ? { after_due_date: true } : {}) })),
+        did_not_fit: (res?.unplaced ?? []).map((u) => ({ title: u.title, minutes: u.minutes, why: u.reason })),
+        failed: (res?.failed ?? []).map((f) => ({ title: f.title, error: f.error })),
+        not_scheduled_handed_off: refused,
+        not_found: missing,
+      });
     }
     case "complete_task": {
       const task = await findTask(String(input.task));

@@ -5,6 +5,7 @@ import { indexItem, searchEverything } from "../search-index";
 import { dueToTimestamp } from "./extract-prompt";
 import { parseEatenAt, istLabel } from "../health/eaten-at";
 import { findNotionPages, readNotionPage } from "../notion/index-all";
+import { splitTasks, type TaskListRow } from "../life/task-list";
 
 const str = { type: "string" } as const;
 const nstr = { type: ["string", "null"] } as const;
@@ -29,7 +30,8 @@ export const CHAT_TOOLS: Anthropic.Beta.BetaToolUnion[] = [
   },
   {
     name: "list_tasks",
-    description: "List open tasks, optionally for one business slug.",
+    description:
+      "List open tasks, optionally for one business slug. Returns mine (Nitya's own: the only ones to plan into his day), with_team (handed off: Rahela or a teammate is doing it; don't schedule these, only chase if asked) and tracking (other people's work he's keeping an eye on). Due dates are IST days.",
     strict: true,
     input_schema: obj({ business_slug: nstr }),
   },
@@ -113,11 +115,17 @@ export async function runChatTool(name: string, input: Input): Promise<string> {
       return `Created task "${data.title}".`;
     }
     case "list_tasks": {
-      let q = db.from("tasks").select("title, priority, due_at, status, businesses(slug)").in("status", ["inbox", "todo", "doing", "waiting"]).order("priority").limit(30);
+      let q = db
+        .from("tasks")
+        .select("id, title, priority, due_at, status, owner, horizon, blocked_on, businesses(slug), assignee:people!tasks_assignee_id_fkey(name)")
+        .in("status", ["inbox", "todo", "doing", "waiting"])
+        .order("priority")
+        .order("due_at", { nullsFirst: false })
+        .limit(120);
       const id = await businessId(input.business_slug);
       if (id) q = q.eq("business_id", id);
       const { data } = await q;
-      return JSON.stringify(data ?? []);
+      return JSON.stringify(splitTasks((data ?? []) as unknown as TaskListRow[]));
     }
     case "log_meal": {
       const when = parseEatenAt(input.eaten_at);
