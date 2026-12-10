@@ -71,7 +71,7 @@ struct MainTabs: View {
     }
 }
 
-/// Six equal buttons down the right edge. `floating`: icon-only capsule inside the Duo's side strip,
+/// Six equal buttons down the right edge, then a green Call button. `floating`: icon-only capsule inside the Duo's side strip,
 /// like the Claude app. Otherwise a labelled rail beside the page.
 private struct TabBar: View {
     @EnvironmentObject var model: AppModel
@@ -87,6 +87,7 @@ private struct TabBar: View {
             }
             item(.money, "Money") { Image(systemName: "indianrupeesign.circle") }
             item(.life, "Life") { Image(systemName: "house") }
+            callItem
         }
         if floating {
             stack
@@ -103,6 +104,33 @@ private struct TabBar: View {
                 .background(.bar)
                 .overlay(alignment: .leading) { Divider() }
         }
+    }
+
+    /// A live voice call with Martha from any tab (Nitya, 10 Dec): a full-size button, not a small corner icon.
+    private var callItem: some View {
+        Button { model.callMartha() } label: {
+            Group {
+                if floating {
+                    Image(systemName: "phone.fill")
+                        .font(.system(size: 18, weight: .semibold))
+                        .foregroundStyle(.white)
+                        .frame(width: 44, height: 44)
+                        .background(Color.green, in: Circle())
+                } else {
+                    VStack(spacing: 3) {
+                        Image(systemName: "phone.fill").font(.system(size: 18, weight: .semibold)).foregroundStyle(.white)
+                            .frame(width: 36, height: 36).background(Color.green, in: Circle())
+                        Text("Call").font(.system(size: 10)).foregroundStyle(Color.secondary)
+                    }
+                    .frame(maxWidth: 68)
+                    .padding(.vertical, 6)
+                }
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .padding(.top, floating ? 4 : 2)
+        .accessibilityLabel("Call Martha")
     }
 
     /// `tab == nil` is Martha: she opens over the page you're on instead of being a page.

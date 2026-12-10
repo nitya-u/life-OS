@@ -17,6 +17,7 @@ struct HavenApp: App {
         .onChange(of: phase) { _, now in
             switch now {
             case .active:
+                QuickAction.runPending()
                 model.refreshInBackground()
                 Push.registerIfAllowed()
             case .background: WidgetCenter.shared.reloadAllTimelines()
@@ -65,12 +66,20 @@ final class AppModel: ObservableObject {
             if let token = q("token") { pair(with: token) }
         case "martha":
             openMartha()
+        case "call":
+            callMartha()
         case "open":
             let path = q("path") ?? "/"
             open(path: path.hasPrefix("/") ? path : "/")
         default:
             break
         }
+    }
+
+    /// A live voice call with Martha, over whatever page you're on (side rail, home-screen shortcut, haven://call).
+    func callMartha() {
+        guard paired else { return }
+        open(path: "/talk?start=1")
     }
 
     func openMartha(_ seed: MarthaSeed = MarthaSeed()) {

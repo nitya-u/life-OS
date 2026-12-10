@@ -43,6 +43,14 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
         return true
     }
 
+    // Home-screen quick action (press and hold the Haven icon → Call Martha).
+    func application(_ application: UIApplication, configurationForConnecting session: UISceneSession, options: UIScene.ConnectionOptions) -> UISceneConfiguration {
+        if let item = options.shortcutItem { QuickAction.pending = item.type }
+        let config = UISceneConfiguration(name: nil, sessionRole: session.role)
+        config.delegateClass = SceneDelegate.self
+        return config
+    }
+
     func application(_ application: UIApplication, didRegisterForRemoteNotificationsWithDeviceToken deviceToken: Data) {
         Push.send(token: deviceToken)
     }
@@ -60,5 +68,29 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
     func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse) async {
         let path = response.notification.request.content.userInfo["url"] as? String ?? "/"
         await MainActor.run { AppModel.shared.open(path: path.hasPrefix("/") ? path : "/") }
+    }
+}
+
+/// Quick actions on the app icon. Cold launch leaves the action in `pending` until the app is up.
+enum QuickAction {
+    static let call = "com.nityaumat.haven.call"
+    @MainActor static var pending: String?
+
+    @MainActor static func run(_ type: String) {
+        if type == call { AppModel.shared.callMartha() }
+    }
+
+    @MainActor static func runPending() {
+        guard let type = pending else { return }
+        pending = nil
+        // Give the tabs a moment to appear before the call sheet opens.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { run(type) }
+    }
+}
+
+final class SceneDelegate: NSObject, UIWindowSceneDelegate {
+    func windowScene(_ windowScene: UIWindowScene, performActionFor shortcutItem: UIApplicationShortcutItem, completionHandler: @escaping (Bool) -> Void) {
+        Task { @MainActor in QuickAction.run(shortcutItem.type) }
+        completionHandler(true)
     }
 }
