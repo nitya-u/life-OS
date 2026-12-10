@@ -11,12 +11,10 @@ import { LANE_SHORT, isLane } from "./lanes";
  */
 export async function pushPlanToCalendar(planId: string) {
   const db = adminClient();
-  const { data: accounts } = await db.from("connected_accounts").select("id, external_account_id, status, businesses(slug)").eq("provider", "google").eq("status", "active");
-  const list = (accounts ?? []) as unknown as { id: string; external_account_id: string; businesses: { slug: string } | null }[];
-  const account = list.find((a) => a.businesses?.slug === "personal") ?? list[0];
+  const account = await planCalendarAccount();
   if (!account) throw new Error("Connect a Google account first.");
   const cal = google.calendar({ version: "v3", auth: await clientForAccount(account.id) });
-  const { data: blocks } = await db.from("plan_blocks").select("id, starts_at, ends_at, lane, title, reason, google_event_id").eq("plan_id", planId);
+  const { data: blocks } = await db.from("plan_blocks").select("id, starts_at, ends_at, lane, title, reason, google_event_id").eq("plan_id", planId).eq("parked", false);
   let n = 0;
   for (const b of blocks ?? []) {
     const body = {
@@ -38,4 +36,11 @@ export async function pushPlanToCalendar(planId: string) {
     n++;
   }
   return n;
+}
+
+/** The Google account week-plan blocks are written to: the Personal one, else the first. */
+export async function planCalendarAccount() {
+  const { data: accounts } = await adminClient().from("connected_accounts").select("id, external_account_id, status, businesses(slug)").eq("provider", "google").eq("status", "active");
+  const list = (accounts ?? []) as unknown as { id: string; external_account_id: string; businesses: { slug: string } | null }[];
+  return list.find((a) => a.businesses?.slug === "personal") ?? list[0] ?? null;
 }

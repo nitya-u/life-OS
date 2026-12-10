@@ -80,7 +80,7 @@ export async function CalendarRail({ view, href }: { view: "day" | "week"; href:
       const taskLane = e.external_id ? blockable?.eventLane.get(e.external_id) : undefined;
       return { id: e.id, starts_at: e.starts_at, ends_at: e.ends_at, title: e.title ?? "(busy)", lane: taskLane ?? eventLane(e.kind), kind: taskLane ? ("task" as const) : ("event" as const), sub: e.account ?? e.business, all_day: e.all_day };
     }),
-    ...(plan?.blocks ?? []).filter((b) => +new Date(b.starts_at) >= +new Date(from) && +new Date(b.starts_at) < +new Date(to)).map((b) => ({ id: b.id, starts_at: b.starts_at, ends_at: b.ends_at, title: b.title, lane: b.lane, kind: "block" as const, sub: b.reason })),
+    ...(plan?.blocks ?? []).filter((b) => +new Date(b.starts_at) >= +new Date(from) && +new Date(b.starts_at) < +new Date(to)).map((b) => ({ id: b.id, starts_at: b.starts_at, ends_at: b.ends_at, title: b.title, lane: b.lane, kind: "block" as const, sub: b.moved_note ?? b.reason })),
   ].sort((a, b) => a.starts_at.localeCompare(b.starts_at));
   const days = view === "day" ? [today] : Array.from({ length: 7 }, (_, i) => addDays(weekStart, i)).filter((day) => day >= today);
 
@@ -131,6 +131,11 @@ export async function CalendarRail({ view, href }: { view: "day" | "week"; href:
                   </form>
                 )}
               </div>
+            )}
+            {!!plan?.parked.filter((b) => b.ends_at > new Date().toISOString() && !/workout/.test(b.moved_note ?? "")).length && (
+              <p className="mt-2 text-[11px] text-warn">
+                No free slot left for: {plan.parked.filter((b) => b.ends_at > new Date().toISOString() && !/workout/.test(b.moved_note ?? "")).map((b) => b.title).join(" · ")}. Free up time or redraft.
+              </p>
             )}
             <div className="mt-4 space-y-4">
               {days.map((day) => (

@@ -8,6 +8,7 @@ import { TZ } from "@/lib/time";
 import { addDays, istInstant, weekStartIST, ymdIST } from "./format";
 import { knowledgeText } from "./knowledge";
 import { guessLane, LANES } from "./lanes";
+import { reflowSchedule } from "./reflow-run";
 
 const BlockSchema = z.object({
   day: z.string().describe("YYYY-MM-DD, a day in the planned week"),
@@ -53,7 +54,7 @@ export async function draftWeekPlan(opts: { weekStart?: string; instruction?: st
   const prevWeek = addDays(weekStart, -7);
 
   const [events, tasks, health, prevPlan, knowledge] = await Promise.all([
-    db.from("calendar_events").select("title, starts_at, ends_at, all_day, kind, status").lt("starts_at", end).gt("ends_at", start).neq("status", "cancelled").order("starts_at").limit(300),
+    db.from("calendar_events").select("title, starts_at, ends_at, all_day, kind, status, calendars!inner(included)").eq("calendars.included", true).lt("starts_at", end).gt("ends_at", start).neq("status", "cancelled").order("starts_at").limit(300),
     db.from("tasks").select("id, title, priority, due_at, lane, category, owner, blocking_others, quest_id, income_estimate, estimate_min, businesses(slug)").in("status", ["todo", "doing"]).eq("owner", "me").order("priority").limit(80),
     db.from("health_daily").select("day, recovery_pct, sleep_hours, day_strain").gte("day", addDays(ymdIST(), -10)).order("day"),
     db.from("week_plans").select("id, summary").eq("week_start", prevWeek).neq("status", "superseded").order("version", { ascending: false }).limit(1).maybeSingle(),
@@ -107,7 +108,7 @@ ${opts.instruction ? `<nitya_asked>${opts.instruction}</nitya_asked>` : ""}`;
   if (!response.parsed_output) throw new Error("Martha couldn't draft the plan this time.");
   const draft = response.parsed_output;
 
-  const blocks = cleanBlocks(draft.blocks, weekStart, (events.data ?? []).filter((e) => !e.all_day));
+  const blocks = cleanBlocks(draft.blocks, weekStart, []);
   const balance = Object.fromEntries(LANES.map((l) => [l, 0])) as Record<string, number>;
   for (const b of blocks) balance[b.lane] += (new Date(b.ends_at).getTime() - new Date(b.starts_at).getTime()) / 3_600_000;
 
@@ -141,6 +142,9 @@ ${opts.instruction ? `<nitya_asked>${opts.instruction}</nitya_asked>` : ""}`;
     );
     if (be) throw be;
   }
+  // The model is told to avoid meetings, but it can miss: the shared scheduler moves anything
+  // that still overlaps into free time instead of dropping it.
+  await reflowSchedule().catch(() => null);
   if (draft.learned) {
     await db.from("martha_notes").insert({ kind: "pattern", body: draft.learned, source: "observed", confidence: 0.6 });
   }

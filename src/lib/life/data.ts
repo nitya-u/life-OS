@@ -198,14 +198,16 @@ export function eventLane(kind: string): Lane {
   return kind === "workout" ? "fitness" : kind === "personal" ? "family" : kind === "focus" ? "goal" : "team";
 }
 
-export type PlanBlock = { id: string; starts_at: string; ends_at: string; lane: Lane; title: string; reason: string | null; task_ids: string[]; quest_id: string | null; outcome: string | null; google_event_id: string | null };
-export type WeekPlan = { id: string; week_start: string; version: number; status: string; summary: string | null; balance: Record<string, number>; created_at: string; approved_at: string | null; blocks: PlanBlock[] };
+export type PlanBlock = { id: string; starts_at: string; ends_at: string; lane: Lane; title: string; reason: string | null; task_ids: string[]; quest_id: string | null; outcome: string | null; google_event_id: string | null; parked: boolean; moved_note: string | null };
+/** blocks: the ones on the calendar; parked: ones the scheduler couldn't fit (or a real workout covers). */
+export type WeekPlan = { id: string; week_start: string; version: number; status: string; summary: string | null; balance: Record<string, number>; created_at: string; approved_at: string | null; blocks: PlanBlock[]; parked: PlanBlock[] };
 
 export async function latestPlan(d: DB, weekStart: string): Promise<WeekPlan | null> {
   const { data: plan } = await d.from("week_plans").select("id, week_start, version, status, summary, balance, created_at, approved_at").eq("week_start", weekStart).neq("status", "superseded").order("version", { ascending: false }).limit(1).maybeSingle();
   if (!plan) return null;
-  const { data: blocks } = await d.from("plan_blocks").select("id, starts_at, ends_at, lane, title, reason, task_ids, quest_id, outcome, google_event_id").eq("plan_id", plan.id).order("starts_at");
-  return { ...(plan as Omit<WeekPlan, "blocks">), blocks: (blocks ?? []) as PlanBlock[] };
+  const { data: blocks } = await d.from("plan_blocks").select("id, starts_at, ends_at, lane, title, reason, task_ids, quest_id, outcome, google_event_id, parked, moved_note").eq("plan_id", plan.id).order("starts_at");
+  const all = (blocks ?? []) as PlanBlock[];
+  return { ...(plan as Omit<WeekPlan, "blocks" | "parked">), blocks: all.filter((b) => !b.parked), parked: all.filter((b) => b.parked) };
 }
 
 export type Quest = { id: string; title: string; lane: Lane; why: string | null; goal: string | null; plan: { step: string; done?: boolean }[]; system: string | null; weekly_hours: number | null; metric: string | null; progress: number; quarter: string | null; ends_on: string | null; status: string; raises_income: boolean; area: { name: string; slug: string } | null };
