@@ -130,7 +130,7 @@ export async function writeBrief(opts: { syncWhoop?: boolean } = {}) {
     db.from("tasks").select("title, priority, due_at, lane, blocking_others, created_at, horizon, blocked_on").in("status", ["todo", "doing"]).eq("owner", "me").order("priority").limit(40),
     db.from("threads").select("subject, last_message_at").eq("status", "needs_reply").neq("source", "meeting").gte("last_message_at", new Date(Date.now() - 14 * 86_400_000).toISOString()).order("last_message_at").limit(15),
     db.from("health_daily").select("day, recovery_pct, sleep_hours, sleep_performance_pct, hrv_ms, day_strain").lte("day", day).order("day", { ascending: false }).limit(4),
-    db.from("plan_blocks").select("title, lane, starts_at, ends_at, week_plans!inner(status)").gte("starts_at", start).lt("starts_at", end).neq("week_plans.status", "superseded").order("starts_at"),
+    db.from("plan_blocks").select("title, lane, starts_at, ends_at, week_plans!inner(status)").gte("starts_at", start).lt("starts_at", end).eq("parked", false).neq("week_plans.status", "superseded").order("starts_at"),
     knowledgeText(),
   ]);
   const t = (iso: string) => new Intl.DateTimeFormat("en-GB", { timeZone: TZ, hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).format(new Date(iso));

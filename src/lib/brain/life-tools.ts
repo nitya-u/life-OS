@@ -331,7 +331,7 @@ export async function runLifeTool(name: string, input: Input): Promise<string> {
       const weekStart = String(input.which) === "next" ? nextMonday() : weekStartIST();
       const { data: plan } = await db.from("week_plans").select("id, status, summary, balance").eq("week_start", weekStart).neq("status", "superseded").order("version", { ascending: false }).limit(1).maybeSingle();
       if (!plan) return "No plan for that week yet.";
-      const { data: blocks } = await db.from("plan_blocks").select("starts_at, ends_at, lane, title").eq("plan_id", plan.id).order("starts_at");
+      const { data: blocks } = await db.from("plan_blocks").select("starts_at, ends_at, lane, title").eq("plan_id", plan.id).eq("parked", false).order("starts_at");
       return JSON.stringify({ ...plan, blocks });
     }
     case "whats_waiting": {

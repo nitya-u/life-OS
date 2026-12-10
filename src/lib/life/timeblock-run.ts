@@ -75,7 +75,7 @@ export async function scheduleTasks(items: { id: string; minutes: number }[], op
 
   // Martha's latest plan per week: its blocks (gym, family, focus) are protected too.
   const planIds = (plans ?? []).map((p) => p.id);
-  const { data: planBlocks_ } = planIds.length ? await db.from("plan_blocks").select("starts_at, ends_at, google_event_id").in("plan_id", planIds).gt("ends_at", nowIso) : { data: [] };
+  const { data: planBlocks_ } = planIds.length ? await db.from("plan_blocks").select("starts_at, ends_at, google_event_id").in("plan_id", planIds).eq("parked", false).gt("ends_at", nowIso) : { data: [] };
 
   const busy: Span[] = [
     ...(events ?? []).filter((e) => !e.all_day && e.starts_at && e.ends_at).map((e) => ({ start: Date.parse(e.starts_at!), end: Date.parse(e.ends_at!) })),

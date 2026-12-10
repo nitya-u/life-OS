@@ -53,7 +53,7 @@ async function HomeContent() {
   const mine = new Set(blocks.map((x) => x.google_event_id).filter(Boolean));
   const upcoming = [
     ...events.filter((e) => !e.all_day && !mine.has(e.external_id)).map((e) => ({ id: e.id, starts_at: e.starts_at, ends_at: e.ends_at, title: e.title ?? "(busy)", lane: eventLane(e.kind), kind: "event" as const, sub: e.business })),
-    ...blocks.map((x) => ({ id: x.id, starts_at: x.starts_at, ends_at: x.ends_at, title: x.title, lane: x.lane, kind: "block" as const, sub: "planned" })),
+    ...blocks.map((x) => ({ id: x.id, starts_at: x.starts_at, ends_at: x.ends_at, title: x.title, lane: x.lane, kind: "block" as const, sub: x.moved_note ? "planned · moved" : "planned" })),
   ]
     .filter((x) => new Date(x.ends_at).getTime() > now)
     .sort((a, b2) => a.starts_at.localeCompare(b2.starts_at))
@@ -61,7 +61,7 @@ async function HomeContent() {
   const onboarded = c?.onboarding_step === "done";
   const dayTimeline = [
     ...events.filter((e) => !e.all_day && !mine.has(e.external_id)).map((e) => ({ id: e.id, starts_at: e.starts_at, ends_at: e.ends_at, title: e.title ?? "(busy)", lane: eventLane(e.kind), kind: "event" as const, sub: e.business })),
-    ...blocks.map((x) => ({ id: x.id, starts_at: x.starts_at, ends_at: x.ends_at, title: x.title, lane: x.lane, kind: "block" as const, sub: "planned" })),
+    ...blocks.map((x) => ({ id: x.id, starts_at: x.starts_at, ends_at: x.ends_at, title: x.title, lane: x.lane, kind: "block" as const, sub: x.moved_note ? "planned · moved" : "planned" })),
   ].sort((a, b2) => a.starts_at.localeCompare(b2.starts_at));
 
   // Phone tiles: the rest of life in one swipe.
