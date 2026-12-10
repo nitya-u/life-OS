@@ -17,6 +17,7 @@ struct HavenApp: App {
         .onChange(of: phase) { _, now in
             switch now {
             case .active:
+                QuickAction.runPending()
                 model.refreshInBackground()
                 Push.registerIfAllowed()
             case .background: WidgetCenter.shared.reloadAllTimelines()
@@ -65,12 +66,20 @@ final class AppModel: ObservableObject {
             if let token = q("token") { pair(with: token) }
         case "martha":
             openMartha()
+        case "call":
+            callMartha()
         case "open":
             let path = q("path") ?? "/"
             open(path: path.hasPrefix("/") ? path : "/")
         default:
             break
         }
+    }
+
+    /// A live voice call with Martha, over whatever page you're on (side rail, home-screen shortcut, haven://call).
+    func callMartha() {
+        guard paired else { return }
+        open(path: "/talk?start=1")
     }
 
     func openMartha(_ seed: MarthaSeed = MarthaSeed()) {
@@ -80,6 +89,7 @@ final class AppModel: ObservableObject {
 
     /// Widget taps, notification taps and links: the right tab for the page, or a sheet for anything else.
     func open(path: String) {
+        let hadMartha = martha != nil
         martha = nil
         let p = path.split(separator: "?").first.map(String.init) ?? "/"
         if p == "/" {
@@ -95,6 +105,9 @@ final class AppModel: ObservableObject {
         } else if ["/tasks", "/today", "/inbox", "/week", "/delegate"].contains(p) {
             page = nil
             tab = .work
+        } else if hadMartha {
+            // Let Martha's sheet finish closing before the page opens (e.g. her Call button).
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.45) { self.page = PageSheet(path: path) }
         } else {
             page = PageSheet(path: path)
         }

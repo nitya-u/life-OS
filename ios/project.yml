@@ -41,6 +41,10 @@ targets:
           - CFBundleURLName: $(APP_BUNDLE_ID)
             CFBundleURLSchemes: [haven]
         NSMicrophoneUsageDescription: Hold the mic to talk to Martha.
+        UIApplicationShortcutItems:
+          - UIApplicationShortcutItemType: com.nityaumat.haven.call
+            UIApplicationShortcutItemTitle: Call Martha
+            UIApplicationShortcutItemIconType: UIApplicationShortcutIconTypeAudio
         NSCameraUsageDescription: Snap a receipt or document for Martha.
         NSPhotoLibraryUsageDescription: Attach a photo or document for Martha.
         NSSpeechRecognitionUsageDescription: Turns what you say into text for Martha.

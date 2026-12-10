@@ -1,4 +1,5 @@
 "use client";
+import { useEffect, useRef } from "react";
 import { useRouter } from "next/navigation";
 import { useMarthaCall } from "@/components/martha/useMarthaCall";
 
@@ -7,6 +8,13 @@ export function Talk() {
   const router = useRouter();
   const call = useMarthaCall(() => router.refresh());
   const live = call.state === "live";
+  // /talk?start=1 (the iPhone app's Call button): ring straight away.
+  const auto = useRef(false);
+  useEffect(() => {
+    if (auto.current || !new URLSearchParams(window.location.search).has("start")) return;
+    auto.current = true;
+    void call.start();
+  }, [call]);
   return (
     <div className="mx-auto flex max-w-sm flex-col items-center gap-5 py-16 text-center">
       <div className={`h-28 w-28 rounded-full border border-line transition-transform duration-300 ${live ? (call.speaking ? "scale-110 bg-white/20" : "scale-100 bg-white/10") : "bg-white/5"}`} />

@@ -8,6 +8,7 @@ import { connectionStatus, type ConnectorStatus } from "@/lib/connections/status
 import { addBusiness, addPerson, addSharedMailbox } from "../actions";
 import { invitePartner, removePartner } from "../life-actions";
 import { PairIphone } from "@/components/settings/PairIphone";
+import { TestIphonePush } from "@/components/settings/TestIphonePush";
 import { listDevices } from "@/lib/widget/devices";
 import { unpairIphone } from "./iphone-actions";
 
@@ -141,6 +142,7 @@ async function SettingsContent({ searchParams }: PageProps<"/settings">) {
               ))}
             </ul>
           )}
+          {iphones.length > 0 && <TestIphonePush />}
           <div className="mt-3">
             <PairIphone />
           </div>
