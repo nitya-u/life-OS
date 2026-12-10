@@ -2,6 +2,7 @@
 const LABELS: [RegExp, string][] = [
   [/^(search_inbox|read_thread)$/, "Checking your email"],
   [/^(calendar|calendar_change)$/, "Checking your calendar"],
+  [/^schedule_tasks$/, "Finding free time on your calendar"],
   [/^(search_notion|read_notion_page)$/, "Looking in Notion"],
   [/^search_memory$/, "Searching what I know"],
   [/^meeting_notes$/, "Reading meeting notes"],

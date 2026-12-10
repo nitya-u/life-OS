@@ -5,7 +5,9 @@ import { Icon } from "@/components/ui/icons";
 import type { MarthaOpen } from "./OpenMartha";
 import { callMartha } from "./CallDock";
 
-type Turn = { role: "user" | "assistant"; text: string; deep?: boolean };
+type Turn = { role: "user" | "assistant"; text: string; deep?: boolean; at?: number };
+/** A chat left this long (or saved before turns had times) opens as a new chat, so another day's requests aren't replayed. */
+const STALE_MS = 6 * 60 * 60 * 1000;
 type Mode = NonNullable<MarthaOpen["mode"]>;
 
 // Minimal typing for the browser speech API (not in TypeScript's DOM lib).
@@ -77,8 +79,16 @@ export function MarthaPanel({ endpoint = "/api/chat", name = "Martha", suggestio
   useEffect(() => {
     try {
       const saved = sessionStorage.getItem(STORE + endpoint);
-      // eslint-disable-next-line react-hooks/set-state-in-effect -- restore this tab's conversation once on mount
-      if (saved) setTurns(JSON.parse(saved) as Turn[]);
+      const restored = saved ? (JSON.parse(saved) as Turn[]) : [];
+      const lastAt = restored[restored.length - 1]?.at;
+      if (restored.length && typeof lastAt === "number" && Date.now() - lastAt < STALE_MS)
+        // eslint-disable-next-line react-hooks/set-state-in-effect -- restore this tab's conversation once on mount
+        setTurns(restored);
+      else if (restored.length) {
+        // Another day's chat: start fresh rather than send it back to Martha as if it were today's.
+        sessionStorage.removeItem(STORE + endpoint);
+        sessionStorage.removeItem(CONVO_STORE + endpoint);
+      }
       if (sessionStorage.getItem(DEEP_STORE + endpoint) === "1") setDeep(true);
     } catch {}
     if ("serviceWorker" in navigator) navigator.serviceWorker.register("/sw.js", { scope: "/", updateViaCache: "none" }).catch(() => {});
@@ -104,7 +114,16 @@ export function MarthaPanel({ endpoint = "/api/chat", name = "Martha", suggestio
   const send = useCallback(
     async (message: string, m: Mode = mode) => {
       if (!message.trim() || busy) return;
-      const next = [...turns, { role: "user" as const, text: message.trim() }];
+      // A tab left open overnight starts a new chat on the next message.
+      const lastAt = turns[turns.length - 1]?.at;
+      const stale = turns.length > 0 && (typeof lastAt !== "number" || Date.now() - lastAt > STALE_MS);
+      if (stale) {
+        convoRef.current = null;
+        try {
+          sessionStorage.removeItem(CONVO_STORE + endpoint);
+        } catch {}
+      }
+      const next = [...(stale ? [] : turns), { role: "user" as const, text: message.trim(), at: Date.now() }];
       setTurns(next);
       setText("");
       if (inputRef.current) inputRef.current.style.height = "";
@@ -113,7 +132,7 @@ export function MarthaPanel({ endpoint = "/api/chat", name = "Martha", suggestio
         const res = await fetch(endpoint, {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ history: next.slice(-16).map(({ role, text }) => ({ role, text })), mode: m, page: path, deep: canGoDeep && deep, stream: canGoDeep, conversation: canGoDeep ? conversation() : undefined }),
+          body: JSON.stringify({ history: next.slice(-16).map(({ role, text, at }) => ({ role, text, at })), mode: m, page: path, deep: canGoDeep && deep, stream: canGoDeep, conversation: canGoDeep ? conversation() : undefined }),
         });
         let data: { reply?: string; error?: string; deep?: boolean } = {};
         if (res.ok && res.body && (res.headers.get("content-type") ?? "").includes("ndjson")) {
@@ -150,10 +169,10 @@ export function MarthaPanel({ endpoint = "/api/chat", name = "Martha", suggestio
         } else {
           data = (await res.json()) as typeof data;
         }
-        setTurns([...next, { role: "assistant", text: data.reply ?? data.error ?? "Something went wrong.", deep: data.deep || undefined }]);
+        setTurns([...next, { role: "assistant", text: data.reply ?? data.error ?? "Something went wrong.", deep: data.deep || undefined, at: Date.now() }]);
         router.refresh();
       } catch {
-        setTurns([...next, { role: "assistant", text: "I couldn't reach Haven just now. Try again in a moment." }]);
+        setTurns([...next, { role: "assistant", text: "I couldn't reach Haven just now. Try again in a moment.", at: Date.now() }]);
       } finally {
         setBusy(false);
         setLive(null);

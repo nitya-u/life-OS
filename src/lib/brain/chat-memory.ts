@@ -91,3 +91,30 @@ export function resumable(row: { messages: unknown; updated_at: string } | null 
   if (now - new Date(row.updated_at).getTime() > IDLE_MS) return null;
   return validConversation(row.messages) ? row.messages : null;
 }
+
+/** Turns on screen older than this are left out when the chat is rebuilt: they belong to another day's conversation. */
+export const STALE_MS = 6 * 60 * 60 * 1000;
+
+export type ScreenTurn = { role: "user" | "assistant"; text: string; at?: number };
+
+const stamp = (ms: number) =>
+  new Intl.DateTimeFormat("en-GB", { timeZone: "Asia/Kolkata", weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }).format(new Date(ms));
+
+/**
+ * The on-screen turns Martha may rebuild a chat from (used when the stored conversation has gone
+ * idle). A chat tab left open for days kept sending Tuesday's "cancel gym today" as if it were
+ * new, with no date on it. Here, turns older than STALE_MS are dropped (by their own time when
+ * the app sends one, else by when the conversation was last active), and every earlier turn
+ * kept that has a time says when it was written. The latest turn (what Nitya just typed) is always kept.
+ */
+export function freshHistory(turns: ScreenTurn[], lastActive: number | null, now: number): ScreenTurn[] {
+  if (!turns.length) return [];
+  const latest = turns[turns.length - 1];
+  const when = (t: ScreenTurn) => (typeof t.at === "number" && Number.isFinite(t.at) ? t.at : lastActive);
+  const earlier = turns.slice(0, -1).filter((t) => {
+    const w = when(t);
+    return w === null || now - w <= STALE_MS;
+  });
+  const out = earlier.map((t) => (typeof t.at === "number" && Number.isFinite(t.at) ? { ...t, text: `[${stamp(t.at)}] ${t.text}` } : t));
+  return [...out, latest];
+}

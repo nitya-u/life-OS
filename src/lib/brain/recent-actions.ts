@@ -26,7 +26,7 @@ const time = (ms: number) => new Intl.DateTimeFormat("en-GB", { timeZone: "Asia/
 export function formatActions(items: Item[], now = Date.now()): string {
   const fresh = items.filter((i) => now - i.at < KEEP_MS);
   if (!fresh.length) return "";
-  return `<done_recently>What you have actually done in the last 24 h (IST). Trust this over the chat text; never redo something listed here unless Nitya asks again.\n${fresh.map((i) => `- ${time(i.at)}: ${i.what}`).join("\n")}</done_recently>`;
+  return `<done_recently>What you have actually done in the last 24 h (IST). Never redo something listed here unless Nitya asks again. Earlier chat turns may be from another day: if one says something was done and it isn't listed here, don't redo it; ask.\n${fresh.map((i) => `- ${time(i.at)}: ${i.what}`).join("\n")}</done_recently>`;
 }
 
 export async function recentActionsLine(): Promise<string> {
