@@ -132,6 +132,10 @@ struct MarthaView: View {
                         .disabled(chat.lines.isEmpty)
                 }
                 ToolbarItem(placement: .topBarTrailing) {
+                    Button { AppModel.shared.open(path: "/talk?start=1") } label: { Image(systemName: "phone.fill") }
+                        .accessibilityLabel("Call Martha")
+                }
+                ToolbarItem(placement: .topBarTrailing) {
                     Toggle(isOn: $chat.deep) { Text(chat.deep ? "Opus" : "Sonnet").font(.caption) }
                         .toggleStyle(.button)
                         .accessibilityLabel("Think harder (Opus)")

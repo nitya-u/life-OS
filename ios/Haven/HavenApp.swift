@@ -80,6 +80,7 @@ final class AppModel: ObservableObject {
 
     /// Widget taps, notification taps and links: the right tab for the page, or a sheet for anything else.
     func open(path: String) {
+        let hadMartha = martha != nil
         martha = nil
         let p = path.split(separator: "?").first.map(String.init) ?? "/"
         if p == "/" {
@@ -95,6 +96,9 @@ final class AppModel: ObservableObject {
         } else if ["/tasks", "/today", "/inbox", "/week", "/delegate"].contains(p) {
             page = nil
             tab = .work
+        } else if hadMartha {
+            // Let Martha's sheet finish closing before the page opens (e.g. her Call button).
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.45) { self.page = PageSheet(path: path) }
         } else {
             page = PageSheet(path: path)
         }
