@@ -66,7 +66,7 @@ export function istWall(iso: string): string {
 
 const say = (iso: string) => new Intl.DateTimeFormat("en-GB", { timeZone: "Asia/Kolkata", weekday: "long", day: "numeric", month: "short", hour: "numeric", minute: "2-digit" }).format(new Date(iso));
 
-async function calendarChange(input: Record<string, unknown>): Promise<string> {
+export async function calendarChange(input: Record<string, unknown>): Promise<string> {
   const db = adminClient();
   const action = String(input.action);
   if (action === "create") {

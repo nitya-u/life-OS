@@ -11,7 +11,9 @@ import { captureExpense, captureNote, captureTask, captureWorkout, toggleQuestSt
 import { markReplied, noReplyNeeded } from "@/app/(app)/tasks/actions";
 import { payFixedNow } from "@/app/(app)/money/actions";
 import { Delta, Dial, RecoveryBars, SleepBars, Spark, StrainGauge, recoveryBand, sleepBand, strainWord, type VitalDay } from "@/components/health/Vitals";
-import { DayTimeline, type TimelineEntry } from "./DayTimeline";
+import { type TimelineEntry } from "./DayTimeline";
+import { TimeGrid } from "@/components/calendar/TimeGrid";
+import type { CalItem } from "@/lib/life/calendar-items";
 import { FocusBoard } from "./FocusBoard";
 import { Columns, Meter, SegmentBar, Stat } from "./viz";
 import type { BusinessPulse, Quest, TaskItem, WaitingItem } from "@/lib/life/data";
@@ -37,6 +39,7 @@ export type CommandCentreProps = {
   vit: { row: VitalDay | null; scored: VitalDay | null; lastScored: VitalDay | null };
   food: { kcal: number; kcalGoal: number; protein: number; proteinGoal: number; waterMl: number; waterGoal: number; meals: number };
   timeline: TimelineEntry[];
+  calendar: { items: CalItem[]; workStart: number; workEnd: number };
   focus: Record<Horizon, Row[]>;
   replies: WaitingItem[];
   team: TeamTask[];
@@ -240,11 +243,11 @@ export function CommandCentre(p: CommandCentreProps) {
                   <OpenMartha className="grid h-6 w-6 place-items-center rounded-md text-muted hover:bg-hover hover:text-ink" prompt="Put this on my calendar: " >
                     <Icon.plus size={ICON} />
                   </OpenMartha>
-                  {more("/tasks?cal=week", "Week")}
+                  {more("/calendar", "Calendar")}
                 </Acts>
               }
             />
-            <DayTimeline items={p.timeline} now={now} hourPx={40} />
+            <TimeGrid days={[p.today]} items={p.calendar.items} now={now} hourPx={42} height="460px" workStart={p.calendar.workStart} workEnd={p.calendar.workEnd} />
           </section>
         <section className="card bento lg:col-span-2 2xl:col-span-5">
             <CardHead
