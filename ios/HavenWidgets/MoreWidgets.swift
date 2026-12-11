@@ -137,17 +137,50 @@ struct BodyView: View {
 struct WaterWidget: Widget {
     var body: some WidgetConfiguration {
         StaticConfiguration(kind: "HavenWater", provider: HavenProvider()) { entry in
-            WaterView(entry: entry).clearBackground()
+            WaterView(entry: entry)
         }
         .configurationDisplayName("Water")
-        .description("How much you've drunk today against your target.")
-        .supportedFamilies([.accessoryCircular])
+        .description("Today's water against your target. Tap + to log a glass without opening Haven.")
+        .supportedFamilies([.systemSmall, .accessoryCircular])
     }
 }
 
 struct WaterView: View {
+    @Environment(\.widgetFamily) private var family
     let entry: HavenEntry
     var body: some View {
+        if family == .systemSmall { small.havenBackground() } else { ring.clearBackground() }
+    }
+
+    /// Home screen: litres, a bar, and a + button that logs a glass in place.
+    private var small: some View {
+        let w = entry.snapshot?.water
+        let ml = w?.ml ?? 0
+        let target = max(w?.targetMl ?? 3500, 1)
+        return VStack(alignment: .leading, spacing: 8) {
+            WidgetHeader(title: "Water", stale: entry.state == .stale)
+            Spacer(minLength: 0)
+            HStack(alignment: .firstTextBaseline, spacing: 3) {
+                Text(Fmt.litres(ml)).font(.system(size: 30, weight: .semibold, design: .rounded)).monospacedDigit()
+                Text("/ \(Fmt.litres(target)) L").font(.caption).foregroundStyle(.secondary)
+            }
+            ProgressView(value: min(ml, target), total: target).tint(Palette.water)
+            HStack(spacing: 6) {
+                Button(intent: LogWaterIntent(ml: 250)) {
+                    Label("Glass", systemImage: "plus").font(.caption.weight(.semibold)).frame(maxWidth: .infinity)
+                }
+                .tint(Palette.water)
+                Button(intent: LogWaterIntent(ml: 750)) {
+                    Text("750").font(.caption.weight(.semibold))
+                }
+                .tint(Palette.water.opacity(0.6))
+            }
+            .buttonStyle(.borderedProminent)
+        }
+        .widgetURL(HavenLink.health)
+    }
+
+    @ViewBuilder private var ring: some View {
         let w = entry.snapshot?.water
         Gauge(value: min(w?.ml ?? 0, w?.targetMl ?? 1), in: 0...max(w?.targetMl ?? 1, 1)) {
             Image(systemName: "drop.fill")
@@ -307,3 +340,50 @@ struct WeekView: View {
 #Preview(as: .systemSmall) { BodyWidget() } timeline: { HavenEntry.placeholder }
 #Preview(as: .systemSmall) { MarthaWidget() } timeline: { HavenEntry.placeholder }
 #Preview(as: .systemMedium) { WeekWidget() } timeline: { HavenEntry.placeholder }
+
+
+// MARK: - Tasks you can tick (Phase 4)
+
+struct TasksWidget: Widget {
+    var body: some WidgetConfiguration {
+        StaticConfiguration(kind: "HavenTasks", provider: HavenProvider()) { entry in
+            TasksView(entry: entry).havenBackground()
+        }
+        .configurationDisplayName("My tasks")
+        .description("Your top open tasks. Tap the circle to mark one done without opening Haven.")
+        .supportedFamilies([.systemMedium, .systemLarge])
+    }
+}
+
+struct TasksView: View {
+    @Environment(\.widgetFamily) private var family
+    let entry: HavenEntry
+
+    var body: some View {
+        let tasks = Array((entry.snapshot?.tasks ?? []).prefix(family == .systemLarge ? 6 : 3))
+        VStack(alignment: .leading, spacing: 8) {
+            WidgetHeader(title: "My tasks", stale: entry.state == .stale)
+            if entry.state == .notPaired {
+                Text("Open Haven to pair this iPhone.").font(.caption).foregroundStyle(.secondary)
+            } else if tasks.isEmpty {
+                Spacer(minLength: 0)
+                Text("Nothing open. Nice.").font(.callout).foregroundStyle(.secondary)
+            }
+            ForEach(tasks) { t in
+                HStack(spacing: 10) {
+                    Button(intent: CompleteTaskIntent(taskId: t.id)) {
+                        Image(systemName: "circle").font(.system(size: 18)).foregroundStyle(Lane.color(t.lane))
+                    }
+                    .buttonStyle(.plain)
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text(t.title).font(.subheadline).lineLimit(1)
+                        if let b = t.business { Text(b).font(.caption2).foregroundStyle(.secondary).lineLimit(1) }
+                    }
+                    Spacer(minLength: 0)
+                }
+            }
+            Spacer(minLength: 0)
+        }
+        .widgetURL(HavenLink.open("/tasks"))
+    }
+}

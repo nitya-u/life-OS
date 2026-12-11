@@ -22,5 +22,11 @@ struct HavenShortcuts: AppShortcutsProvider {
             shortTitle: "Call Martha",
             systemImageName: "phone.fill"
         )
+        AppShortcut(
+            intent: LogWaterIntent(),
+            phrases: ["Log water in \(.applicationName)", "I drank a glass of water in \(.applicationName)"],
+            shortTitle: "Log water",
+            systemImageName: "drop.fill"
+        )
     }
 }

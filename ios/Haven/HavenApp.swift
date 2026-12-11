@@ -35,7 +35,14 @@ final class AppModel: ObservableObject {
     /// The native shell: which tab is showing, Martha's sheet, and any other Haven page in a sheet.
     @Published var tab: AppTab = .work
     @Published var martha: MarthaSeed?
-    @Published var page: PageSheet?
+    @Published var page: PageSheet? {
+        didSet {
+            // The Live Activity lasts as long as the call page is open.
+            let was = oldValue?.path.hasPrefix("/talk") == true, now = page?.path.hasPrefix("/talk") == true
+            if was && !now { CallLive.end() }
+            if now && !was { CallLive.start() }
+        }
+    }
     /// Bumped to send a web tab to a new path (e.g. a notification pointing into Health).
     @Published var webReload: [AppTab: UUID] = [:]
     @Published var webPaths: [AppTab: String] = [:]
@@ -79,6 +86,7 @@ final class AppModel: ObservableObject {
     /// A live voice call with Martha, over whatever page you're on (side rail, home-screen shortcut, haven://call).
     func callMartha() {
         guard paired else { return }
+        if page?.path.hasPrefix("/talk") == true { martha = nil; return } // already on a call: just show it
         open(path: "/talk?start=1")
     }
 
@@ -92,17 +100,24 @@ final class AppModel: ObservableObject {
         let hadMartha = martha != nil
         martha = nil
         let p = path.split(separator: "?").first.map(String.init) ?? "/"
+        // Martha's notifications (e.g. after a share) say "?martha=1": open her chat.
+        if path.contains("martha=1") && ["/", "/tasks", "/health", "/money", "/life"].contains(p) {
+            DispatchQueue.main.asyncAfter(deadline: .now() + (hadMartha ? 0.45 : 0)) { self.openMartha() }
+            return
+        }
         if p == "/" {
             page = nil
             tab = .dashboard
             return
         }
-        let tabFor: [(String, AppTab)] = [("/health", .health), ("/money", .money), ("/life", .life)]
-        if let (base, t) = tabFor.first(where: { p == $0.0 || p.hasPrefix($0.0 + "/") }) {
+        // Health, Money and Life are native tabs now; their sub-pages (training mode, the audit) open as a sheet.
+        let native: [String: AppTab] = ["/health": .health, "/money": .money, "/life": .life, "/household": .life, "/journal": .life]
+        if let t = native[p] {
             page = nil
             tab = t
-            if path != base || webPaths[t] != nil { webPath(t, path) }
-        } else if ["/tasks", "/today", "/inbox", "/week", "/delegate"].contains(p) {
+            return
+        }
+        if ["/tasks", "/today", "/inbox", "/week", "/delegate"].contains(p) {
             page = nil
             tab = .work
         } else if hadMartha {
