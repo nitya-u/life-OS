@@ -26,7 +26,7 @@ function toRow(calendarId: string, businessId: string | null, e: calendar_v3.Sch
     ends_at: e.end?.dateTime ?? (e.end?.date ? `${e.end.date}T00:00:00+05:30` : null),
     all_day: allDay,
     location: e.location ?? null,
-    attendees: (e.attendees ?? []).map((a) => ({ email: a.email, name: a.displayName ?? null, response: a.responseStatus, self: !!a.self })),
+    attendees: (e.attendees ?? []).map((a) => ({ email: a.email, name: a.displayName ?? null, response: a.responseStatus, self: !!a.self, ...(a.organizer ? { organizer: true } : {}) })),
     status: e.status ?? null,
     kind: classifyEvent(e),
     business_id: businessId,

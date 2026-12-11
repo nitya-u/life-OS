@@ -3,14 +3,13 @@ import { io } from "next/cache";
 import { Section } from "@/components/ui/Page";
 import { Submit } from "@/components/ui/Submit";
 import { OpenMartha } from "@/components/martha/OpenMartha";
-import { DayList } from "@/components/life/blocks";
+import { TimeGrid } from "@/components/calendar/TimeGrid";
+import { calendarItems, workHours } from "@/lib/life/calendar-items";
 import { TimeBlockPanel, type BlockTask } from "@/components/life/TimeBlockPanel";
-import { db, eventLane, eventsBetween, latestPlan, score, type TaskItem } from "@/lib/life/data";
-import { addDays, dayLabel, dueLabel, istInstant, weekStartIST, ymdIST } from "@/lib/life/format";
+import { db, latestPlan, score, type TaskItem } from "@/lib/life/data";
+import { addDays, dayLabel, dueLabel, nowMs, weekStartIST, ymdIST } from "@/lib/life/format";
 import { guessLane, type Lane } from "@/lib/life/lanes";
 import { addPlanToCalendar, approvePlan, draftPlan } from "../life-actions";
-
-type Item = { id: string; starts_at: string; ends_at: string; title: string; lane: Lane; kind: "event" | "block" | "task"; sub: string | null; all_day?: boolean };
 
 type OpenTask = {
   id: string;
@@ -71,26 +70,24 @@ export async function CalendarRail({ view, href }: { view: "day" | "week"; href:
   const d = await db();
   const today = ymdIST();
   const weekStart = weekStartIST();
-  const from = view === "day" ? istInstant(today, "00:00") : istInstant(weekStart, "00:00");
-  const to = view === "day" ? istInstant(addDays(today, 1), "00:00") : istInstant(addDays(weekStart, 7), "00:00");
-  const [plan, events, blockable] = await Promise.all([latestPlan(d, weekStart), eventsBetween(d, from, to), view === "week" ? blockableTasks(d) : Promise.resolve(null)]);
-  const mine = new Set((plan?.blocks ?? []).map((b) => b.google_event_id).filter(Boolean));
-  const items: Item[] = [
-    ...events.filter((e) => !mine.has(e.external_id)).map((e) => {
-      const taskLane = e.external_id ? blockable?.eventLane.get(e.external_id) : undefined;
-      return { id: e.id, starts_at: e.starts_at, ends_at: e.ends_at, title: e.title ?? "(busy)", lane: taskLane ?? eventLane(e.kind), kind: taskLane ? ("task" as const) : ("event" as const), sub: e.account ?? e.business, all_day: e.all_day };
-    }),
-    ...(plan?.blocks ?? []).filter((b) => +new Date(b.starts_at) >= +new Date(from) && +new Date(b.starts_at) < +new Date(to)).map((b) => ({ id: b.id, starts_at: b.starts_at, ends_at: b.ends_at, title: b.title, lane: b.lane, kind: "block" as const, sub: b.moved_note ?? b.reason })),
-  ].sort((a, b) => a.starts_at.localeCompare(b.starts_at));
-  const days = view === "day" ? [today] : Array.from({ length: 7 }, (_, i) => addDays(weekStart, i)).filter((day) => day >= today);
+  const [plan, blockable, items, hours] = await Promise.all([
+    latestPlan(d, weekStart),
+    view === "week" ? blockableTasks(d) : Promise.resolve(null),
+    calendarItems(d, view === "day" ? today : weekStart, view === "day" ? addDays(today, 1) : addDays(weekStart, 7)),
+    workHours(d),
+  ]);
+  const days = view === "day" ? [today] : Array.from({ length: 7 }, (_, i) => addDays(weekStart, i));
 
   const toggle = (
+    <div className="flex items-center gap-2">
+    <Link href={`/calendar${view === "day" ? "?view=day" : ""}`} className="text-xs text-muted hover:text-ink">Full calendar →</Link>
     <div className="flex rounded-lg border border-line p-0.5 text-xs">
       {(["day", "week"] as const).map((v) => (
         <Link key={v} href={href(v)} scroll={false} className={`rounded-md px-2.5 py-1 ${view === v ? "bg-ink text-bg" : "text-muted hover:text-ink"}`}>
           {v === "day" ? "Day" : "Week"}
         </Link>
       ))}
+    </div>
     </div>
   );
 
@@ -99,9 +96,8 @@ export async function CalendarRail({ view, href }: { view: "day" | "week"; href:
       <Section title="Calendar" right={toggle}>
         {view === "day" ? (
           <>
-            <p className="mb-2 text-xs text-muted">{dayLabel(today)} · every calendar, plus Martha&apos;s blocks (dashed)</p>
-            {items.some((i) => i.all_day) && <p className="mb-2 text-xs text-muted">All day: {items.filter((i) => i.all_day).map((i) => i.title).join(" · ")}</p>}
-            <DayList items={items.filter((i) => !i.all_day)} empty="No meetings or blocks today." />
+            <p className="mb-1 text-xs text-muted">{dayLabel(today)} · every calendar, plus Martha&apos;s blocks (dashed)</p>
+            <TimeGrid days={days} items={items} now={nowMs()} hourPx={44} height="min(62vh, 620px)" workStart={hours.start} workEnd={hours.end} />
             <OpenMartha className="btn-quiet btn-sm mt-3" send prompt="Plan the rest of my day: what should I do in each free slot, and what can wait?">
               Plan my day
             </OpenMartha>
@@ -137,13 +133,8 @@ export async function CalendarRail({ view, href }: { view: "day" | "week"; href:
                 No free slot left for: {plan.parked.filter((b) => b.ends_at > new Date().toISOString() && !/workout/.test(b.moved_note ?? "")).map((b) => b.title).join(" · ")}. Free up time or redraft.
               </p>
             )}
-            <div className="mt-4 space-y-4">
-              {days.map((day) => (
-                <div key={day}>
-                  <p className="label mb-1.5">{dayLabel(day, { weekday: "long", day: "numeric", month: "short" })}{day === today ? " · today" : ""}</p>
-                  <DayList items={items.filter((i) => !i.all_day && ymdIST(new Date(i.starts_at)) === day)} empty="Free." />
-                </div>
-              ))}
+            <div className="mt-4">
+              <TimeGrid days={days} items={items} now={nowMs()} visible={3} hourPx={44} height="min(62vh, 620px)" workStart={hours.start} workEnd={hours.end} summary={false} />
             </div>
           </>
         )}

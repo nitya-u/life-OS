@@ -9,6 +9,7 @@ import { CallMartha } from "@/components/martha/CallDock";
 const MAIN = [
   { href: "/", label: "Home", icon: Icon.home },
   { href: "/tasks", label: "Tasks", icon: Icon.inbox },
+  { href: "/calendar", label: "Calendar", icon: Icon.calendar },
   { href: "/health", label: "Health", icon: Icon.health },
   { href: "/money", label: "Money", icon: Icon.money },
   { href: "/life", label: "Life", icon: Icon.home2 },

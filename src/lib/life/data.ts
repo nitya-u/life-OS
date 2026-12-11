@@ -6,7 +6,7 @@ import { guessLane, type Lane, LANES } from "./lanes";
 import { horizonOf, type Horizon } from "./horizon";
 import { addMonths, checklist, monthEnd, monthStart, monthTotals, perMonth, type FixedItem } from "@/lib/money/ledger";
 
-type DB = Awaited<ReturnType<typeof serverClient>>;
+export type DB = Awaited<ReturnType<typeof serverClient>>;
 
 export type TaskItem = {
   id: string;

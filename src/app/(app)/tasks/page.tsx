@@ -145,11 +145,16 @@ async function TasksContent({ searchParams }: { searchParams: PageProps<"/tasks"
         title="Tasks"
         sub="Everything on your list from ClickUp, email, Slack and meetings, in one place."
         right={
-          <form action={refreshTasks}>
-            <Submit className="btn-quiet" pending="Checking…">
-              Check again now
-            </Submit>
-          </form>
+          <>
+            <Link href="/calendar?view=day" className="btn-quiet lg:hidden">
+              Calendar
+            </Link>
+            <form action={refreshTasks}>
+              <Submit className="btn-quiet" pending="Checking…">
+                Check again now
+              </Submit>
+            </form>
+          </>
         }
       />
 

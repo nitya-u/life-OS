@@ -10,6 +10,7 @@ import { activeQuests, brief, businessPulse, doneByDay, iAmWaitingOn, myOpenTask
 import { addDays, dayLabel, greeting, minutesOfDayIST, money, nowMs, weekStartIST, ymdIST } from "@/lib/life/format";
 import { refreshBrief, refreshBriefNow } from "./life-actions";
 import { MobileHome } from "@/components/home/MobileHome";
+import { calendarItems, workHours } from "@/lib/life/calendar-items";
 import { getProfile } from "@/lib/health/stats";
 
 async function HomeContent() {
@@ -29,7 +30,7 @@ async function HomeContent() {
     latestPlan(d, weekStartIST()),
     d.from("outbound_messages").select("id, channel, to_label, to_emails, cc_emails, body, created_at").eq("status", "draft").order("created_at", { ascending: false }).limit(10),
   ]);
-  const [{ data: water }, profile, open, team, pulse, done, foodDays] = await Promise.all([
+  const [{ data: water }, profile, open, team, pulse, done, foodDays, calItems, hours] = await Promise.all([
     d.from("water_log").select("ml").gte("drank_at", new Date(`${today}T00:00:00+05:30`).toISOString()),
     getProfile(d),
     myOpenTasks(d),
@@ -37,6 +38,8 @@ async function HomeContent() {
     businessPulse(d),
     doneByDay(d, 14),
     dayStats(d, today, today).catch(() => []),
+    calendarItems(d, today, addDays(today, 1)),
+    workHours(d),
   ]);
   const food = foodDays.find((x) => x.day === today) ?? null;
   const focus = byHorizon(open);
@@ -121,6 +124,7 @@ async function HomeContent() {
             meals: food?.meals ?? 0,
           }}
           timeline={dayTimeline}
+          calendar={{ items: calItems, workStart: hours.start, workEnd: hours.end }}
           focus={focus}
           replies={waiting.filter((w) => w.kind === "reply")}
           team={team}
