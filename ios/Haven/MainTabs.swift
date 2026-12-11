@@ -96,7 +96,8 @@ private struct TabBar: View {
                 .background(.regularMaterial, in: Capsule())
                 .overlay(Capsule().strokeBorder(Color.primary.opacity(0.08)))
                 .shadow(color: .black.opacity(0.25), radius: 8, y: 2)
-                .frame(maxHeight: .infinity)
+                .padding(.bottom, 12)
+                .frame(maxHeight: .infinity, alignment: .bottom) // Nitya (12 Dec): sit low, clear of the clock and Wi-Fi at the top
         } else {
             VStack { Spacer(minLength: 0); stack; Spacer(minLength: 0) }
                 .frame(width: 76)
