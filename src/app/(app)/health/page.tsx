@@ -69,20 +69,8 @@ async function HealthContent() {
 
   return (
     <>
-      <PageHeader
-        title="Health"
-        sub={profile.confirmed_at && profile.goal_summary ? profile.goal_summary : "Training, food, water and progress, with Martha as your coach."}
-        right={
-          <>
-            <OpenMartha className="btn-quiet" mode="health" send prompt="Coach me today: given my recovery, my plan and what I've eaten so far, what should I do for training and food today?">
-              Coach me today
-            </OpenMartha>
-            <OpenMartha className="btn" mode="health" send prompt={profile.confirmed_at ? "Let's update my fitness goals and plans." : "Let's set my fitness goals and make my workout and diet plans."}>
-              {profile.confirmed_at ? "Update goals" : "Set my goals"}
-            </OpenMartha>
-          </>
-        }
-      />
+      {/* Goals change about once a month (Nitya, 12 Dec): the summary and its buttons live at the bottom. */}
+      <PageHeader title="Health" />
 
       <Suspense>
         <WaterPrompt />
@@ -445,6 +433,17 @@ async function HealthContent() {
           </OpenMartha>
         </Section>
       </div>
+      <section className="card mt-6 flex flex-wrap items-center justify-between gap-3">
+        <p className="min-w-0 flex-1 text-sm text-muted">{profile.confirmed_at && profile.goal_summary ? profile.goal_summary : "Training, food, water and progress, with Martha as your coach."}</p>
+        <div className="flex gap-2">
+          <OpenMartha className="btn-quiet" mode="health" send prompt="Coach me today: given my recovery, my plan and what I've eaten so far, what should I do for training and food today?">
+            Coach me today
+          </OpenMartha>
+          <OpenMartha className="btn" mode="health" send prompt={profile.confirmed_at ? "Let's update my fitness goals and plans." : "Let's set my fitness goals and make my workout and diet plans."}>
+            {profile.confirmed_at ? "Update goals" : "Set my goals"}
+          </OpenMartha>
+        </div>
+      </section>
     </>
   );
 }

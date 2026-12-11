@@ -24,9 +24,14 @@ struct HealthView: View {
                             Text(r).font(.callout).foregroundStyle(.secondary)
                         }
                     }
+                    // Goals change about once a month (Nitya, 12 Dec), so they sit at the bottom.
                     Section {
+                        if let g = f.goal { Text(g).font(.callout).foregroundStyle(.secondary) }
                         Button { app.openMartha(.init(prompt: "Coach me today: given my recovery, my plan and what I've eaten so far, what should I do for training and food today?", send: true)) } label: {
                             Label("Coach me today", systemImage: "figure.run")
+                        }
+                        Button { app.openMartha(.init(prompt: f.goal == nil ? "Let's set my fitness goals and make my workout and diet plans." : "Let's update my fitness goals and plans.", send: true)) } label: {
+                            Label(f.goal == nil ? "Set my goals" : "Update goals", systemImage: "target")
                         }
                         Button { app.page = .init(path: "/health") } label: { Label("Full Health page", systemImage: "rectangle.stack") }
                     }
@@ -62,8 +67,6 @@ struct HealthView: View {
             } else if let hrv = f.vitals.hrv {
                 Text("HRV \(Int(hrv)) ms\(f.vitals.restingHr.map { " · resting HR \(Int($0))" } ?? "")").font(.caption).foregroundStyle(.secondary)
             }
-        } header: {
-            if let g = f.goal { Text(g).textCase(nil).lineLimit(2) }
         }
     }
 
