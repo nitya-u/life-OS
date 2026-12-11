@@ -438,12 +438,27 @@ export function MarthaPanel({ endpoint = "/api/chat", name = "Martha", suggestio
 
 const LINK = /\[([^\]]+)\]\(((?:https?:\/\/|\/)[^)\s]+)\)|(https?:\/\/[^\s)]+|\/\?approve=[0-9a-f-]+)/g;
 
-/** Martha's replies with markdown links, bare URLs and approval links made clickable. */
+const BOLD = /\*\*([^*\n]+?)\*\*/g;
+
+/** Plain text with Martha's **bold** shown as bold, not as asterisks (Nitya, 12 Dec). */
+function bolded(text: string, key: string | number): React.ReactNode[] {
+  const out: React.ReactNode[] = [];
+  let last = 0;
+  for (const m of text.matchAll(BOLD)) {
+    out.push(text.slice(last, m.index));
+    out.push(<strong key={`${key}-b${m.index}`} className="font-semibold">{m[1]}</strong>);
+    last = m.index! + m[0].length;
+  }
+  out.push(text.slice(last));
+  return out;
+}
+
+/** Martha's replies with **bold**, markdown links, bare URLs and approval links made clickable. */
 function Linked({ text }: { text: string }) {
   const out: React.ReactNode[] = [];
   let last = 0;
   for (const m of text.matchAll(LINK)) {
-    out.push(text.slice(last, m.index));
+    out.push(...bolded(text.slice(last, m.index), `t${last}`));
     const href = m[2] ?? m[3];
     const label = m[1] ?? (href.startsWith("/?approve=") ? "Review draft" : href);
     out.push(
@@ -453,6 +468,6 @@ function Linked({ text }: { text: string }) {
     );
     last = m.index! + m[0].length;
   }
-  out.push(text.slice(last));
+  out.push(...bolded(text.slice(last), `t${last}`));
   return <>{out}</>;
 }

@@ -207,6 +207,8 @@ private struct Bubble: View {
     }
 
     static func rich(_ s: String) -> AttributedString {
-        (try? AttributedString(markdown: s, options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace))) ?? AttributedString(s)
+        if let a = try? AttributedString(markdown: s, options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace)) { return a }
+        // Never show raw asterisks if the parser gives up (Nitya, 12 Dec).
+        return AttributedString(s.replacingOccurrences(of: "**", with: ""))
     }
 }
