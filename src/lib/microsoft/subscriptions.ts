@@ -21,9 +21,12 @@ export async function renewOutlookSubscriptions(accountId: string) {
   const expirationDateTime = new Date(Date.now() + LIFETIME_MS).toISOString();
   const root = mailboxRoot(acct).replace(/^\//, "");
   const wanted = [`${root}/mailFolders('inbox')/messages`, `${root}/mailFolders('sentitems')/messages`];
+  // Calendar push (11 Dec) for the personal mailbox only: shared inboxes have no calendar Haven reads.
+  if (acct.mailbox_type !== "shared") wanted.push(`${root}/events`);
 
   const result: Sub[] = [];
   for (const resource of wanted) {
+    const isCalendar = resource.endsWith("/events");
     const existing = (acct.ms_subscriptions as Sub[]).find((s) => s.resource === resource);
     if (existing) {
       try {
@@ -34,10 +37,12 @@ export async function renewOutlookSubscriptions(accountId: string) {
         if (!(err instanceof GraphError && err.status === 404)) throw err; // lapsed: create a new one
       }
     }
-    const created = await graph<Sub>(accountId, "/subscriptions", {
+    let created: Sub;
+    try {
+      created = await graph<Sub>(accountId, "/subscriptions", {
         method: "POST",
         body: {
-          changeType: "created",
+          changeType: isCalendar ? "created,updated,deleted" : "created",
           notificationUrl: `${env.appBaseUrl()}/api/webhooks/outlook`,
           lifecycleNotificationUrl: `${env.appBaseUrl()}/api/webhooks/outlook`,
           resource,
@@ -45,6 +50,14 @@ export async function renewOutlookSubscriptions(accountId: string) {
           clientState,
         },
       });
+    } catch (err) {
+      // Mail push matters most: a refused calendar subscription leaves the 15-minute calendar sync in charge.
+      if (isCalendar) {
+        console.error("outlook calendar subscription", err);
+        continue;
+      }
+      throw err;
+    }
     result.push({ ...created, resource });
   }
   await db
