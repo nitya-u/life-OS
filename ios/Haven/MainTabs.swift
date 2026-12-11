@@ -52,7 +52,7 @@ struct MainTabs: View {
 
     private var tabs: some View {
         TabView(selection: $model.tab) {
-            WebTab(path: model.webPaths[.dashboard] ?? "/", reload: model.webReload[.dashboard], wide: true)
+            DashboardView()
                 .toolbar(.hidden, for: .tabBar)
                 .tag(AppTab.dashboard)
             WorkView()
