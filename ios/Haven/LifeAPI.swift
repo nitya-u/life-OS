@@ -129,3 +129,27 @@ enum Money {
         return "₹" + v.formatted(.number.precision(.fractionLength(0)).locale(Locale(identifier: "en_IN")))
     }
 }
+
+// MARK: Life tab feed (GET /api/app/life)
+
+struct LifeFeed: Codable {
+    var partner: String?
+    var requests: [Request]
+    var shared: Shared
+    var records: [Record]
+    var journal: [Entry]
+    var notes: [Note]
+
+    struct Request: Codable, Identifiable, Hashable { var id: String; var body: String; var kind: String?; var status: String; var due: String?; var at: Date }
+    struct Shared: Codable { var you: Double; var partner: Double; var joint: Double }
+    struct Record: Codable, Identifiable, Hashable { var id: String; var title: String; var provider: String?; var keptIn: String?; var renews: String?; var soon: Bool; var shared: Bool }
+    struct Entry: Codable, Identifiable, Hashable { var id: String; var at: Date; var body: String; var mood: Int? }
+    struct Note: Codable, Identifiable, Hashable { var id: String; var body: String; var at: Date; var business: String? }
+}
+
+extension AppAPI {
+    /// Answer one of Aishu's requests: "accepted" (on it), "done" or "declined".
+    static func answer(request id: String, _ status: String, reply: String? = nil) async throws {
+        try await act(Act(kind: "request", id: id, action: status, response: reply))
+    }
+}

@@ -100,28 +100,24 @@ final class AppModel: ObservableObject {
         let hadMartha = martha != nil
         martha = nil
         let p = path.split(separator: "?").first.map(String.init) ?? "/"
-        if p == "/" {
-            page = nil
-            tab = .dashboard
-            return
-        }
         // Martha's notifications (e.g. after a share) say "?martha=1": open her chat.
         if path.contains("martha=1") && ["/", "/tasks", "/health", "/money", "/life"].contains(p) {
             DispatchQueue.main.asyncAfter(deadline: .now() + (hadMartha ? 0.45 : 0)) { self.openMartha() }
             return
         }
-        // Health and Money are native tabs now (Phase 2); their sub-pages (training mode, the audit) open as a sheet.
-        if p == "/health" || p == "/money" {
+        if p == "/" {
             page = nil
-            tab = p == "/health" ? .health : .money
+            tab = .dashboard
             return
         }
-        let tabFor: [(String, AppTab)] = [("/life", .life)]
-        if let (base, t) = tabFor.first(where: { p == $0.0 || p.hasPrefix($0.0 + "/") }) {
+        // Health, Money and Life are native tabs now; their sub-pages (training mode, the audit) open as a sheet.
+        let native: [String: AppTab] = ["/health": .health, "/money": .money, "/life": .life, "/household": .life, "/journal": .life]
+        if let t = native[p] {
             page = nil
             tab = t
-            if path != base || webPaths[t] != nil { webPath(t, path) }
-        } else if ["/tasks", "/today", "/inbox", "/week", "/delegate"].contains(p) {
+            return
+        }
+        if ["/tasks", "/today", "/inbox", "/week", "/delegate"].contains(p) {
             page = nil
             tab = .work
         } else if hadMartha {

@@ -6,10 +6,11 @@ import { delegateTaskTo, dismissTask, type DismissKind } from "@/lib/life/delega
 import { settleThreadByHand } from "@/lib/life/replies";
 import { pushTaskNow } from "@/lib/clickup/sync";
 import { markFixedPaid, undoFixedPaid } from "@/lib/money/book";
+import { answerPartnerRequest } from "@/lib/life/partner";
 import { istInstant, ymdIST } from "@/lib/life/format";
 
 type Body = {
-  kind: "task" | "reply" | "suggestion" | "water" | "bill";
+  kind: "task" | "reply" | "suggestion" | "water" | "bill" | "request";
   id: string;
   action: string;
   personId?: string;
@@ -17,6 +18,7 @@ type Body = {
   clear?: DismissKind;
   why?: string;
   ml?: number;
+  response?: string;
 };
 
 const UUID = /^[0-9a-f-]{36}$/i;
@@ -96,6 +98,10 @@ export async function POST(req: Request) {
       if (b.action === "paid") await markFixedPaid(db, b.id, { source: "manual" });
       else if (b.action === "unpaid") await undoFixedPaid(db, b.id);
       else return NextResponse.json({ error: "unknown action" }, { status: 400 });
+    } else if (b.kind === "request") {
+      // One of Aishu's requests: "accepted" (on it), "done" or "declined", with an optional reply.
+      if (!["accepted", "done", "declined"].includes(b.action)) return NextResponse.json({ error: "unknown action" }, { status: 400 });
+      await answerPartnerRequest(db, b.id, b.action as "accepted" | "done" | "declined", b.response?.trim().slice(0, 1000) || null);
     } else return NextResponse.json({ error: "bad request" }, { status: 400 });
   } catch (e) {
     console.error("app act", b.kind, b.action, e);

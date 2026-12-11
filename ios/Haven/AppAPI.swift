@@ -108,6 +108,7 @@ enum AppAPI {
         var clear: String?
         var why: String?
         var ml: Int?
+        var response: String?
     }
 
     /// One tap from the Work tab. Returns Haven's note (e.g. "Sent to Asha on Slack."), if any.
