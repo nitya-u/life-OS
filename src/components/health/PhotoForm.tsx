@@ -1,5 +1,9 @@
 "use client";
 import { useRef, useState, useTransition } from "react";
+import { photoTakenOn } from "@/lib/health/photo-date";
+
+/** Today in IST as YYYY-MM-DD. */
+const todayIST = () => new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kolkata" }).format(new Date());
 
 /** Shrinks a photo to at most `max` px on the long side as JPEG, so uploads stay small and fast. */
 async function shrink(file: File, max = 1600): Promise<Blob> {
@@ -31,6 +35,7 @@ export function PhotoForm({
   className = "",
   submitLabel = "Log",
   pendingLabel = "Working…",
+  dateField = false,
 }: {
   action: (f: FormData) => Promise<Result>;
   children?: React.ReactNode;
@@ -39,11 +44,15 @@ export function PhotoForm({
   className?: string;
   submitLabel?: string;
   pendingLabel?: string;
+  /** Adds a "taken on" date (default today, prefilled from the photo's EXIF date), sent as `date`. */
+  dateField?: boolean;
 }) {
   const ref = useRef<HTMLFormElement>(null);
   const [msg, setMsg] = useState<Result | null>(null);
   const [preview, setPreview] = useState<string | null>(null);
   const [pending, start] = useTransition();
+  const [day, setDay] = useState(todayIST);
+  const [fromExif, setFromExif] = useState(false);
 
   const submit = (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
@@ -58,6 +67,8 @@ export function PhotoForm({
       if (r.ok) {
         form.reset();
         setPreview(null);
+        setDay(todayIST());
+        setFromExif(false);
       }
     });
   };
@@ -75,10 +86,34 @@ export function PhotoForm({
             onChange={(e) => {
               const f = e.target.files?.[0];
               setPreview(f ? URL.createObjectURL(f) : null);
+              if (dateField && f) {
+                photoTakenOn(f).then((d) => {
+                  const ok = !!d && d <= todayIST();
+                  if (ok) setDay(d!);
+                  setFromExif(ok);
+                });
+              }
             }}
           />
           {preview ? "Photo ✓" : photoLabel}
         </label>
+        {dateField && (
+          <label className="flex items-center gap-1 text-xs text-muted">
+            Taken
+            <input
+              type="date"
+              name="date"
+              className="field w-36"
+              value={day}
+              max={todayIST()}
+              required
+              onChange={(e) => {
+                setDay(e.target.value);
+                setFromExif(false);
+              }}
+            />
+          </label>
+        )}
         <button type="submit" className="btn" disabled={pending} aria-busy={pending}>
           {pending ? pendingLabel : submitLabel}
         </button>
@@ -87,6 +122,7 @@ export function PhotoForm({
         // eslint-disable-next-line @next/next/no-img-element
         <img src={preview} alt="" className="mt-2 h-20 w-20 rounded-lg object-cover" />
       )}
+      {dateField && fromExif && <p className="mt-1 text-[11px] text-muted">Date read from the photo. Change it if it&apos;s wrong.</p>}
       {msg && <p className={`mt-2 text-xs ${msg.ok ? "text-muted" : "text-bad"}`}>{msg.message}</p>}
     </form>
   );

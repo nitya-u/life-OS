@@ -111,11 +111,14 @@ export async function addProgressPhoto(form: FormData): Promise<{ ok: boolean; m
   if (!photo) return { ok: false, message: "Choose a photo." };
   if (photo.size > 8 * 1024 * 1024) return { ok: false, message: "That photo is too large." };
   const pose = ["front", "side", "back"].includes(String(form.get("pose"))) ? String(form.get("pose")) : "front";
-  const day = str(form, "date") ?? ymdIST();
+  const today = ymdIST();
+  const given = str(form, "date");
+  // The day the photo was taken (Nitya, 11 Dec: older photos get uploaded later). Never in the future.
+  const day = given && /^\d{4}-\d{2}-\d{2}$/.test(given) && given <= today ? given : today;
   const path = `${day}/${pose}-${crypto.randomUUID()}.jpg`;
   const { error } = await db.storage.from("progress-photos").upload(path, Buffer.from(await photo.arrayBuffer()), { contentType: photo.type || "image/jpeg" });
   if (error) return { ok: false, message: error.message };
-  const { data: w } = await db.from("body_metrics").select("weight_kg").not("weight_kg", "is", null).lte("measured_on", day).order("measured_on", { ascending: false }).limit(1).maybeSingle();
+  const { data: w } = await db.from("body_metrics").select("weight_kg").not("weight_kg", "is", null).lte("measured_on", day).gte("measured_on", addDays(day, -7)).order("measured_on", { ascending: false }).limit(1).maybeSingle();
   await db.from("progress_photos").insert({ taken_on: day, pose, path, weight_kg: w?.weight_kg ?? null });
   done();
   return { ok: true, message: "Saved." };
