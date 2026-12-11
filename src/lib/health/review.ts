@@ -7,6 +7,7 @@ import { env } from "../env";
 import { knowledgeText } from "../life/knowledge";
 import { weekSummary } from "./stats";
 import { sendPush } from "./push";
+import { trainingDigest } from "./training";
 
 const ReviewSchema = z.object({
   headline: z.string().describe("One encouraging, honest sentence about the week, under 15 words"),
@@ -25,19 +26,20 @@ const ReviewSchema = z.object({
 
 const SYSTEM = `You are Martha, Nitya's assistant and health coach inside Haven. Nitya is a man (he/him). Review his health week the way a good personal coach would: warm, specific, evidence-based, never preachy.
 Compare what happened with his goals, targets and current plans. Use Whoop (recovery, strain, sleep, calories burned) together with logged meals and water. Calories in vs burned only count on days he logged meals; say if logging was too thin to judge.
+When <training> has logged gym sets, judge training by them too: weekly sets per body part against the targets (abs, shoulders and arms are his focus), lifts that went up, stalled or hit a new best, and long rests. Give one or two specific progression calls (e.g. "Lateral raise: go to 10 kg"). If nothing is logged, suggest using training mode.
 Respect his constraints (injuries, vegetarian main meals). Suggest changes that fit his real week, not an ideal one. Don't invent numbers.`;
 
 /** Writes (or rewrites) the health review for a week and tells Nitya. */
 export async function writeHealthReview(weekStart: string, opts: { notify?: boolean } = {}) {
   const db = adminClient();
-  const [summary, knowledge] = await Promise.all([weekSummary(db, weekStart), knowledgeText()]);
+  const [summary, knowledge, training] = await Promise.all([weekSummary(db, weekStart), knowledgeText(), trainingDigest().catch(() => null)]);
   const response = await claude("health-review").beta.messages.parse({
     model: env.claudeModel(),
     max_tokens: 6000,
     ...FALLBACK,
     output_config: { effort: "medium", format: betaZodOutputFormat(ReviewSchema) },
     system: SYSTEM,
-    messages: [{ role: "user", content: `<knowledge>\n${knowledge}\n</knowledge>\n<week>\n${JSON.stringify(summary)}\n</week>\nReview this week.` }],
+    messages: [{ role: "user", content: `<knowledge>\n${knowledge}\n</knowledge>\n<week>\n${JSON.stringify(summary)}\n</week>\n<training>\n${JSON.stringify(training)}\n</training>\nReview this week.` }],
   });
   const r = response.parsed_output;
   if (!r) throw new Error("Martha couldn't write the health review.");

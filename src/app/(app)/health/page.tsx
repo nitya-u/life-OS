@@ -1,4 +1,5 @@
 import { Suspense } from "react";
+import Link from "next/link";
 import { Loading } from "@/components/Loading";
 import { PageHeader, Section, Empty } from "@/components/ui/Page";
 import { Bar } from "@/components/ui/Ring";
@@ -39,6 +40,7 @@ async function HealthContent() {
     d.from("progress_photos").select("id, taken_on, pose, path, weight_kg").order("taken_on", { ascending: true }),
     d.from("push_subscriptions").select("id").limit(1),
   ]);
+  const { data: activeTraining } = await d.from("training_sessions").select("id").eq("status", "active").maybeSingle();
   const t = week.find((x) => x.day === today) ?? week.at(-1)!;
   // Same rule as Home and Martha's brief: today's Whoop record only.
   const vit = pickToday(vitals, today);
@@ -174,6 +176,9 @@ async function HealthContent() {
               <p className="text-sm text-muted">{workoutPlan ? "Rest day." : "No plan yet: ask Martha for one."}</p>
             )}
             {lastWhoop?.recovery_pct != null && lastWhoop.recovery_pct < 34 && !t.workouts.length && <p className="mt-1 text-xs text-warn">Low recovery: keep it light today (mobility or a walk).</p>}
+            <Link href="/health/train" className="btn mt-3 inline-flex w-full justify-center py-2.5" style={{ background: "var(--fitness)" }}>
+              {activeTraining ? "Back to your workout" : "Start workout"}
+            </Link>
           </div>
           <div>
             <p className="label mb-2">This week · gym {counts.gym}/{goalGym} · sport {counts.sport}/{goalSport}</p>

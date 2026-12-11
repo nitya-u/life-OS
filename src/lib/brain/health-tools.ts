@@ -4,6 +4,7 @@ import { adminClient } from "../supabase/admin";
 import { addDays, weekStartIST, ymdIST } from "../life/format";
 import { getProfile, weekSummary, weightSeries } from "../health/stats";
 import { writeHealthReview } from "../health/review";
+import { logFromText, trainingDigest, trainingState } from "../health/training";
 
 const nstr = { anyOf: [{ type: "string" }, { type: "null" }] } as const;
 const nnum = { anyOf: [{ type: "number" }, { type: "null" }] } as const;
@@ -82,6 +83,18 @@ export const HEALTH_TOOLS: Anthropic.Beta.BetaToolUnion[] = [
     description: "Write Nitya's weekly health review (what happened vs goals, and 2-4 changes for next week) and save it on the Health page. Use when he asks how his week went or for changes.",
     input_schema: obj({ weeks_ago: { type: "number" } }),
   },
+  {
+    name: "gym_log",
+    description:
+      "Training mode: log gym sets as Nitya says them, in his words (e.g. 'lat pulldown 50 kg for 10, 10 and 9', 'same again', 'switch to face pulls', 'done with the workout'). Starts a workout session if none is running. Pass what he said nearly verbatim; it returns what was logged and what to aim for.",
+    input_schema: obj({ said: { type: "string" } }),
+  },
+  {
+    name: "training_progress",
+    description:
+      "His logged gym training over the last 8 weeks: weekly sets per body part vs targets (focus: abs, shoulders, arms), estimated 1-rep max per lift and 4-week change, stalled lifts, new bests, recent sessions and suggested next steps. Use for progression advice and long-term guidance.",
+    input_schema: obj({}),
+  },
 ];
 
 const HEALTH_NAMES = new Set(HEALTH_TOOLS.map((t) => ("name" in t ? t.name : "")));
@@ -148,6 +161,15 @@ export async function runHealthTool(name: string, input: Input): Promise<string>
       const weekStart = addDays(weekStartIST(), -7 * Math.max(0, Math.round(n(input.weeks_ago) ?? 0)));
       return JSON.stringify(await weekSummary(db, weekStart));
     }
+    case "gym_log": {
+      const said = s(input.said);
+      if (!said) return "Tell me the exercise, weight and reps.";
+      const r = await logFromText(said, "chat");
+      const st = await trainingState();
+      return [r.text, st.current?.target ? `Next for ${st.current.name}: ${st.current.target}` : null, r.finished ? `Workout saved: ${r.finished.sets} sets, ${r.finished.minutes} min${r.finished.prs.length ? `, new bests: ${r.finished.prs.join("; ")}` : ""}.` : null].filter(Boolean).join(" ");
+    }
+    case "training_progress":
+      return JSON.stringify(await trainingDigest());
     case "review_health_week": {
       const weekStart = addDays(weekStartIST(), -7 * Math.max(0, Math.round(n(input.weeks_ago) ?? 0)));
       return JSON.stringify(await writeHealthReview(weekStart));
