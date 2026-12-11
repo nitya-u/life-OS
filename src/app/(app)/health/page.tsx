@@ -351,7 +351,7 @@ async function HealthContent() {
               )}
             </div>
           )}
-          <PhotoForm action={addProgressPhoto} requirePhoto className="mt-3" photoLabel="Choose photo" submitLabel="Save" pendingLabel="Saving…">
+          <PhotoForm action={addProgressPhoto} requirePhoto dateField className="mt-3" photoLabel="Choose photo" submitLabel="Save" pendingLabel="Saving…">
             <select name="pose" className="field w-24" aria-label="Pose" defaultValue="front">
               <option value="front">Front</option>
               <option value="side">Side</option>
