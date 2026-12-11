@@ -5,15 +5,18 @@ import { adminClient } from "@/lib/supabase/admin";
 import { delegateTaskTo, dismissTask, type DismissKind } from "@/lib/life/delegate";
 import { settleThreadByHand } from "@/lib/life/replies";
 import { pushTaskNow } from "@/lib/clickup/sync";
+import { markFixedPaid, undoFixedPaid } from "@/lib/money/book";
+import { istInstant, ymdIST } from "@/lib/life/format";
 
 type Body = {
-  kind: "task" | "reply" | "suggestion";
+  kind: "task" | "reply" | "suggestion" | "water" | "bill";
   id: string;
   action: string;
   personId?: string;
   brief?: string;
   clear?: DismissKind;
   why?: string;
+  ml?: number;
 };
 
 const UUID = /^[0-9a-f-]{36}$/i;
@@ -25,7 +28,7 @@ const UUID = /^[0-9a-f-]{36}$/i;
 export async function POST(req: Request) {
   if (!(await verifyDevice(req.headers.get("authorization")))) return NextResponse.json({ error: "unauthorized" }, { status: 401 });
   const b = (await req.json().catch(() => null)) as Body | null;
-  if (!b || !UUID.test(b.id ?? "")) return NextResponse.json({ error: "bad request" }, { status: 400 });
+  if (!b || (b.kind !== "water" && !UUID.test(b.id ?? ""))) return NextResponse.json({ error: "bad request" }, { status: 400 });
   const db = adminClient();
   const now = new Date().toISOString();
   const toClickUp = () => after(() => pushTaskNow(b.id));
@@ -78,6 +81,21 @@ export async function POST(req: Request) {
       if (!s) return NextResponse.json({ error: "gone" }, { status: 404 });
       if (b.action === "accept") note = (await delegateTaskTo(s.task_id, s.person_id)).trim();
       else await db.from("delegation_suggestions").update({ status: "dismissed", decided_at: now }).eq("id", b.id);
+    } else if (b.kind === "water") {
+      // A glass from the Health tab or a widget; "undo" takes back today's last one.
+      if (b.action === "add") {
+        const ml = Math.round(Number(b.ml ?? 250));
+        if (!(ml > 0 && ml <= 3000)) return NextResponse.json({ error: "how much?" }, { status: 400 });
+        await db.from("water_log").insert({ ml, source: "app" });
+      } else if (b.action === "undo") {
+        const { data } = await db.from("water_log").select("id").gte("drank_at", istInstant(ymdIST(), "00:00")).order("drank_at", { ascending: false }).limit(1).maybeSingle();
+        if (data) await db.from("water_log").delete().eq("id", data.id);
+      } else return NextResponse.json({ error: "unknown action" }, { status: 400 });
+    } else if (b.kind === "bill") {
+      // id: the fixed cost for "paid" (full amount, today, its usual account); the payment for "unpaid".
+      if (b.action === "paid") await markFixedPaid(db, b.id, { source: "manual" });
+      else if (b.action === "unpaid") await undoFixedPaid(db, b.id);
+      else return NextResponse.json({ error: "unknown action" }, { status: 400 });
     } else return NextResponse.json({ error: "bad request" }, { status: 400 });
   } catch (e) {
     console.error("app act", b.kind, b.action, e);

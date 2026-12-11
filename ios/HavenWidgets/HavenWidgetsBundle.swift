@@ -11,5 +11,7 @@ struct HavenWidgetsBundle: WidgetBundle {
         WaterWidget()
         MarthaWidget()
         WeekWidget()
+        TasksWidget()
+        CallActivityWidget()
     }
 }

@@ -41,6 +41,7 @@ targets:
           - CFBundleURLName: $(APP_BUNDLE_ID)
             CFBundleURLSchemes: [haven]
         NSMicrophoneUsageDescription: Hold the mic to talk to Martha.
+        NSSupportsLiveActivities: true
         UIApplicationShortcutItems:
           - UIApplicationShortcutItemType: com.nityaumat.haven.call
             UIApplicationShortcutItemTitle: Call Martha
@@ -65,6 +66,7 @@ targets:
           - group.$(APP_BUNDLE_ID)
     dependencies:
       - target: HavenWidgets
+      - target: HavenShare
   HavenWidgets:
     type: app-extension
     platform: iOS
@@ -93,6 +95,38 @@ targets:
         com.apple.security.application-groups:
           - group.$(APP_BUNDLE_ID)
 
+  HavenShare:
+    type: app-extension
+    platform: iOS
+    sources:
+      - HavenShare
+      - Shared
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: $(APP_BUNDLE_ID).share
+        PRODUCT_NAME: HavenShare
+    info:
+      path: HavenShare/Info.plist
+      properties:
+        CFBundleDisplayName: Send to Martha
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        HavenAppGroup: group.$(APP_BUNDLE_ID)
+        HavenBaseURL: $(HAVEN_BASE_URL)
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.share-services
+          NSExtensionPrincipalClass: $(PRODUCT_MODULE_NAME).ShareViewController
+          NSExtensionAttributes:
+            NSExtensionActivationRule:
+              NSExtensionActivationSupportsText: true
+              NSExtensionActivationSupportsWebURLWithMaxCount: 1
+              NSExtensionActivationSupportsWebPageWithMaxCount: 1
+    entitlements:
+      path: HavenShare/HavenShare.entitlements
+      properties:
+        com.apple.security.application-groups:
+          - group.$(APP_BUNDLE_ID)
+
 # Shared schemes, so Xcode Cloud can see them (it only lists shared schemes).
 schemes:
   Haven:
@@ -100,6 +134,7 @@ schemes:
       targets:
         Haven: all
         HavenWidgets: all
+        HavenShare: all
     run:
       config: Debug
     archive:

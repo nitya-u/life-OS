@@ -58,10 +58,10 @@ struct MainTabs: View {
             WorkView()
                 .toolbar(.hidden, for: .tabBar)
                 .tag(AppTab.work)
-            WebTab(path: model.webPaths[.health] ?? "/health", reload: model.webReload[.health])
+            HealthView()
                 .toolbar(.hidden, for: .tabBar)
                 .tag(AppTab.health)
-            WebTab(path: model.webPaths[.money] ?? "/money", reload: model.webReload[.money])
+            MoneyView()
                 .toolbar(.hidden, for: .tabBar)
                 .tag(AppTab.money)
             WebTab(path: model.webPaths[.life] ?? "/life", reload: model.webReload[.life])
@@ -139,7 +139,7 @@ private struct TabBar: View {
         let on = tab != nil && model.tab == tab
         return Button {
             guard let tab else { model.openMartha(); return }
-            if on, tab != .work { model.webPaths[tab] = nil; model.webReload[tab] = UUID() } // tap again: back to the top page
+            if on, [AppTab.dashboard, AppTab.life].contains(tab) { model.webPaths[tab] = nil; model.webReload[tab] = UUID() } // tap again: back to the top page
             model.tab = tab
         } label: {
             Group {
