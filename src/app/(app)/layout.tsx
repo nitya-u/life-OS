@@ -6,6 +6,7 @@ import { MobileTabs } from "@/components/nav/MobileTabs";
 import { MarthaPanel } from "@/components/martha/MarthaPanel";
 import { CallDock } from "@/components/martha/CallDock";
 import { Icon } from "@/components/ui/icons";
+import { AutoRefresh } from "@/components/AutoRefresh";
 
 export default function AppLayout({ children }: LayoutProps<"/">) {
   return (
@@ -23,6 +24,7 @@ export default function AppLayout({ children }: LayoutProps<"/">) {
         <main className="mx-auto w-full max-w-6xl has-[.wide-page]:lg:max-w-[min(100%,2200px)] px-4 pb-28 pt-5 md:px-8 lg:pb-12 lg:pt-8">{children}</main>
       </div>
       <MobileTabs />
+      <AutoRefresh />
       <Suspense fallback={null}>
         <MarthaPanel />
         <CallDock />
