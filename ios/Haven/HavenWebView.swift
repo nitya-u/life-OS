@@ -20,6 +20,9 @@ struct HavenWebView: UIViewRepresentable {
         config.allowsInlineMediaPlayback = true
         config.mediaTypesRequiringUserActionForPlayback = []
         config.applicationNameForUserAgent = "HavenApp/1.0"
+        // Training mode's bridge: rest bell, keep-awake, dictation (TrainingBridge.swift).
+        config.userContentController.addUserScript(TrainingBridge.script)
+        config.userContentController.add(WeakScriptHandler(context.coordinator.training), name: "haven")
         if native {
             let js = "document.documentElement.classList.add('haven-native');"
             config.userContentController.addUserScript(WKUserScript(source: js, injectionTime: .atDocumentStart, forMainFrameOnly: true))
@@ -43,6 +46,7 @@ struct HavenWebView: UIViewRepresentable {
         web.scrollView.refreshControl = refresh
 
         context.coordinator.web = web
+        context.coordinator.training.web = web
         context.coordinator.go(route)
         return web
     }
@@ -54,6 +58,7 @@ struct HavenWebView: UIViewRepresentable {
     @MainActor
     final class Coordinator: NSObject, WKNavigationDelegate, WKUIDelegate {
         weak var web: WKWebView?
+        let training = TrainingBridge()
         var lastRoute: UUID?
         var wide = false
         private var lastWidth: CGFloat = 0

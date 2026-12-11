@@ -130,6 +130,15 @@ enum AppAPI {
         try HavenAPI.check(response)
     }
 
+    /// The "Drank a glass" button on a water notification.
+    static func logWater(ml: Int) async throws {
+        var r = try HavenAPI.request("api/app/water", method: "POST")
+        r.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        r.httpBody = try JSONSerialization.data(withJSONObject: ["ml": ml])
+        let (_, response) = try await HavenAPI.session.data(for: r)
+        try HavenAPI.check(response)
+    }
+
     // MARK: Martha
 
     enum ChatEvent { case text(String), step(String), done(String) }

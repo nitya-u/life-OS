@@ -31,7 +31,7 @@ function jwt(c: NonNullable<ReturnType<typeof config>>) {
   return cached.jwt;
 }
 
-type Msg = { title: string; body: string; url?: string; tag?: string };
+type Msg = { title: string; body: string; url?: string; tag?: string; actions?: { action: string; title: string }[] };
 
 function post(host: string, token: string, payload: string, headers: Record<string, string>): Promise<{ status: number; reason?: string }> {
   return new Promise((resolve) => {
@@ -67,7 +67,8 @@ export async function sendApns(msg: Msg): Promise<{ sent: number; failed: number
   const { data: devices } = await db.from("widget_devices").select("id, apns_token, apns_sandbox").is("revoked_at", null).not("apns_token", "is", null);
   if (!devices?.length) return { sent: 0, failed: 0 };
   const payload = JSON.stringify({
-    aps: { alert: { title: msg.title, body: msg.body }, sound: "default", "thread-id": msg.tag ?? "martha" },
+    // A category gives the notification its buttons in the app (water: "Drank a glass" / "500 ml").
+    aps: { alert: { title: msg.title, body: msg.body }, sound: "default", "thread-id": msg.tag ?? "martha", ...(msg.actions?.length && msg.tag ? { category: msg.tag } : {}) },
     url: msg.url ?? "/",
   });
   let sent = 0;
