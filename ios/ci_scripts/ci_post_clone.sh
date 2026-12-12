@@ -11,3 +11,10 @@ fi
 
 brew install xcodegen
 xcodegen generate
+
+# Xcode Cloud won't resolve Swift packages itself: it needs Package.resolved inside the generated project.
+# Copy the pinned file in, then let xcodebuild refresh it (keeps the pinned WebRTC version).
+SPM_DIR="Haven.xcodeproj/project.xcworkspace/xcshareddata/swiftpm"
+mkdir -p "$SPM_DIR"
+cp Package.resolved "$SPM_DIR/Package.resolved"
+xcodebuild -resolvePackageDependencies -project Haven.xcodeproj -scheme Haven || echo "warning: package resolve failed, using the pinned Package.resolved"
