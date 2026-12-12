@@ -13,8 +13,20 @@ struct LifeView: View {
     private static let lead = "Journal dump. Sort this out for me: anything I need to do goes into my tasks, money I spent into expenses, anything for Aishu as a note or request for her, food, water, workouts or weight into health. Save the reflective rest as one journal entry in my words. Then tell me in a line or two where each piece went."
 
     var body: some View {
-        NavigationStack {
-            List {
+        HvScreen(title: "Life", refresh: { await model.load() }) { width in
+            if width >= 760 {
+                HStack(alignment: .top, spacing: 14) {
+                    VStack(spacing: 14) {
+                        journalBox
+                        if let f = model.feed { journal(f); notes(f) }
+                    }
+                    .frame(maxWidth: .infinity)
+                    VStack(spacing: 14) {
+                        if let f = model.feed { requests(f); shared(f); records(f) }
+                    }
+                    .frame(maxWidth: .infinity)
+                }
+            } else {
                 journalBox
                 if let f = model.feed {
                     requests(f)
@@ -22,22 +34,19 @@ struct LifeView: View {
                     records(f)
                     journal(f)
                     notes(f)
-                    Section {
-                        Button { app.page = .init(path: "/life") } label: { Label("Full Life page", systemImage: "rectangle.stack") }
-                    }
-                } else if model.loading {
-                    HStack { Spacer(); ProgressView(); Spacer() }.listRowBackground(Color.clear)
-                } else if model.failed {
-                    Text("Couldn't load Life. Pull down to try again.").foregroundStyle(.secondary)
                 }
             }
-            .listStyle(.insetGrouped)
-            .refreshable { await model.load() }
-            .navigationTitle("Life")
-            .overlay(alignment: .bottom) { Toast(text: model.toast).animation(.spring, value: model.toast) }
-            .alert("Reply to \(model.feed?.partner ?? "Aishu")", isPresented: Binding(get: { replying != nil }, set: { if !$0 { replying = nil } })) {
-                ReplyAlert(request: replying, model: model)
+            if model.feed == nil {
+                if model.loading {
+                    ProgressView().frame(maxWidth: .infinity).padding(.top, 60)
+                } else if model.failed {
+                    Text("Couldn't load Life. Pull down to try again.").font(HV.text(14)).foregroundStyle(HV.muted)
+                }
             }
+        }
+        .overlay(alignment: .bottom) { Toast(text: model.toast).animation(.spring, value: model.toast) }
+        .alert("Reply to \(model.feed?.partner ?? "Aishu")", isPresented: Binding(get: { replying != nil }, set: { if !$0 { replying = nil } })) {
+            ReplyAlert(request: replying, model: model)
         }
         .task { await model.load() }
         .onReceive(NotificationCenter.default.publisher(for: UIApplication.willEnterForegroundNotification)) { _ in Task { await model.load() } }
@@ -47,155 +56,170 @@ struct LifeView: View {
     // MARK: Journal dump
 
     private var journalBox: some View {
-        Section {
+        VStack(alignment: .leading, spacing: 10) {
+            HvLabel("What's on your mind?")
             ZStack(alignment: .topLeading) {
                 if dump.isEmpty {
-                    Text(dictation.listening ? "Listening…" : "What's on your mind? Write or talk as long as you like. Martha files each part where it belongs and keeps the rest in your journal.")
-                        .foregroundStyle(.tertiary)
+                    Text(dictation.listening ? "Listening…" : "Write or talk as long as you like. Martha files each part where it belongs and keeps the rest in your journal.")
+                        .font(HV.text(15))
+                        .foregroundStyle(HV.faint)
                         .padding(.top, 8)
-                        .padding(.leading, 4)
+                        .padding(.leading, 5)
                 }
                 TextEditor(text: $dump)
+                    .font(HV.text(15))
+                    .foregroundStyle(HV.ink)
                     .focused($writing)
-                    .frame(minHeight: 110)
+                    .frame(minHeight: 120)
                     .scrollContentBackground(.hidden)
             }
-            HStack {
-                Button {
+            .padding(6)
+            .background(HV.surface, in: RoundedRectangle(cornerRadius: 10))
+            HStack(spacing: 8) {
+                HvPill(dictation.listening ? "Stop" : "Talk", icon: dictation.listening ? "stop.circle.fill" : "mic.fill", tint: dictation.listening ? HV.bad : nil) {
                     if dictation.listening { dictation.stop() } else { writing = false; Task { await dictation.start() } }
-                } label: {
-                    Label(dictation.listening ? "Stop" : "Talk", systemImage: dictation.listening ? "stop.circle.fill" : "mic.fill")
                 }
-                .tint(dictation.listening ? .red : .accentColor)
                 Spacer()
-                Button {
+                HvPill("Give to Martha", icon: "arrow.up", filled: true) {
                     dictation.stop()
                     let words = dump.trimmingCharacters(in: .whitespacesAndNewlines)
                     guard !words.isEmpty else { return }
                     dump = ""
                     writing = false
                     app.openMartha(.init(prompt: "\(Self.lead)\n\n\(words)", send: true))
-                } label: {
-                    Label("Give to Martha", systemImage: "arrow.up.circle.fill")
                 }
-                .buttonStyle(.borderedProminent)
-                .disabled(dump.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                .opacity(dump.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? 0.45 : 1)
             }
-            .buttonStyle(.bordered)
-            if let p = dictation.problem { Text(p).font(.caption).foregroundStyle(.red) }
-        } header: {
-            Text("Journal")
+            if let p = dictation.problem { Text(p).font(HV.text(12)).foregroundStyle(HV.bad) }
         }
+        .hvCard()
     }
 
     // MARK: Aishu
 
     @ViewBuilder private func requests(_ f: LifeFeed) -> some View {
         let who = f.partner ?? "Aishu"
-        Section("From \(who) · \(f.requests.count)") {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack(spacing: 6) {
+                Image(systemName: "heart.fill").font(.system(size: 11)).foregroundStyle(Lane.color("family"))
+                Text("From \(who)").font(HV.text(13, .medium)).foregroundStyle(HV.ink)
+                if !f.requests.isEmpty { Text("\(f.requests.count)").font(HV.text(12)).foregroundStyle(HV.muted) }
+                Spacer()
+            }
             if f.requests.isEmpty {
-                Text("Nothing waiting. When \(who) asks Martha for something, it lands here.").font(.callout).foregroundStyle(.secondary)
+                Text("Nothing waiting. When \(who) asks Martha for something, it lands here.").font(HV.text(13)).foregroundStyle(HV.muted)
             }
             ForEach(f.requests) { r in
                 VStack(alignment: .leading, spacing: 8) {
-                    Text(r.body)
+                    Text(r.body).font(HV.text(14)).foregroundStyle(HV.ink)
                     Text([r.kind, r.due.map { "by \(day($0))" }, r.status == "accepted" ? "on your list" : nil].compactMap { $0 }.joined(separator: " · "))
-                        .font(.caption).foregroundStyle(.secondary)
+                        .font(HV.text(12)).foregroundStyle(HV.faint)
                     HStack(spacing: 8) {
                         if r.status == "new" {
-                            Button("On it") { model.run("On your list.") { try await AppAPI.answer(request: r.id, "accepted") } }
-                                .buttonStyle(.borderedProminent)
-                            Button("Can't") { model.run("Told her you can't.") { try await AppAPI.answer(request: r.id, "declined") } }
+                            HvPill("On it", filled: true) { model.run("On your list.") { try await AppAPI.answer(request: r.id, "accepted") } }
+                            HvPill("Can't", tint: HV.muted) { model.run("Told her you can't.") { try await AppAPI.answer(request: r.id, "declined") } }
                         } else {
-                            Button("Done") { model.run("Marked done.") { try await AppAPI.answer(request: r.id, "done") } }
-                                .buttonStyle(.borderedProminent)
+                            HvPill("Done", filled: true) { model.run("Marked done.") { try await AppAPI.answer(request: r.id, "done") } }
                         }
-                        Button("Reply…") { replying = r }
+                        HvPill("Reply…") { replying = r }
                     }
-                    .buttonStyle(.bordered)
-                    .controlSize(.small)
                 }
-                .padding(.vertical, 4)
+                .padding(12)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(HV.surface, in: RoundedRectangle(cornerRadius: 10))
             }
-            Button { app.openMartha(.init(prompt: "Send Aishu a note: ", send: false)) } label: {
-                Label("Message \(who) through Martha", systemImage: "heart.text.square")
+            HvPill("Message \(who) through Martha", icon: "heart.text.square") {
+                app.openMartha(.init(prompt: "Send Aishu a note: ", send: false))
             }
         }
+        .hvCard()
     }
 
-    @ViewBuilder private func shared(_ f: LifeFeed) -> some View {
-        Section("Shared spending this month") {
-            HStack {
-                pill("You", f.shared.you)
-                pill(f.partner ?? "Aishu", f.shared.partner)
-                pill("Joint", f.shared.joint)
+    private func shared(_ f: LifeFeed) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HvLabel("Shared spending this month")
+            HStack(spacing: 10) {
+                pill("You", f.shared.you, HV.strain)
+                pill(f.partner ?? "Aishu", f.shared.partner, Lane.color("family"))
+                pill("Joint", f.shared.joint, HV.goal)
             }
         }
+        .hvCard()
     }
 
-    private func pill(_ title: String, _ v: Double) -> some View {
-        VStack(alignment: .leading, spacing: 2) {
-            Text(title).font(.caption).foregroundStyle(.secondary)
-            Text(Money.inr(v, short: true)).font(.headline.monospacedDigit())
+    private func pill(_ title: String, _ v: Double, _ color: Color) -> some View {
+        VStack(alignment: .leading, spacing: 3) {
+            HStack(spacing: 5) {
+                Dot(color: color, size: 7)
+                Text(title).font(HV.text(12)).foregroundStyle(HV.muted).lineLimit(1)
+            }
+            Text(Money.inr(v, short: true)).font(HV.big(18)).foregroundStyle(HV.ink)
         }
+        .padding(10)
         .frame(maxWidth: .infinity, alignment: .leading)
+        .background(HV.surface, in: RoundedRectangle(cornerRadius: 10))
     }
 
-    @ViewBuilder private func records(_ f: LifeFeed) -> some View {
-        Section {
+    private func records(_ f: LifeFeed) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HvLabel("Home records and renewals")
             if f.records.isEmpty {
-                Text("Insurance, car, leases, appliances: tell Martha and she keeps where each is and when it renews.").font(.callout).foregroundStyle(.secondary)
+                Text("Insurance, car, leases, appliances: tell Martha and she keeps where each is and when it renews.").font(HV.text(13)).foregroundStyle(HV.muted)
             }
             ForEach(f.records) { r in
-                HStack {
+                HStack(alignment: .firstTextBaseline) {
                     VStack(alignment: .leading, spacing: 2) {
-                        Text(r.title).lineLimit(1)
-                        Text([r.provider, r.keptIn.map { "kept in \($0)" }].compactMap { $0 }.joined(separator: " · ")).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                        Text(r.title).font(HV.text(14)).foregroundStyle(HV.ink).lineLimit(1)
+                        Text([r.provider, r.keptIn.map { "kept in \($0)" }].compactMap { $0 }.joined(separator: " · ")).font(HV.text(12)).foregroundStyle(HV.faint).lineLimit(1)
                     }
                     Spacer()
-                    if let d = r.renews { Text("renews \(day(d))").font(.caption).foregroundStyle(r.soon ? Palette.warn : Color.secondary) }
+                    if let d = r.renews { Text("renews \(day(d))").font(HV.text(12)).foregroundStyle(r.soon ? HV.warn : HV.muted) }
                 }
             }
-            Button { app.openMartha(.init(prompt: "Add a home record (what it is, provider, where the papers are kept, when it renews, cost): ", send: false)) } label: {
-                Label("Add a record by telling Martha", systemImage: "plus")
+            HvPill("Add a record", icon: "plus") {
+                app.openMartha(.init(prompt: "Add a home record (what it is, provider, where the papers are kept, when it renews, cost): ", send: false))
             }
-        } header: {
-            Text("Home records and renewals")
         }
+        .hvCard()
     }
 
-    @ViewBuilder private func journal(_ f: LifeFeed) -> some View {
-        Section {
+    private func journal(_ f: LifeFeed) -> some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack {
+                HvLabel("Journal this week")
+                Spacer()
+                Button { app.openMartha(.init(prompt: "Ask me one good question to journal on tonight, based on my day.", send: true)) } label: {
+                    Text("Ask me a question →").font(HV.text(12)).foregroundStyle(HV.muted)
+                }
+                .buttonStyle(.plain)
+            }
             if f.journal.isEmpty {
-                Text("No entries this week. Write or talk above.").font(.callout).foregroundStyle(.secondary)
+                Text("No entries this week. Write or talk above.").font(HV.text(13)).foregroundStyle(HV.muted)
             }
             ForEach(f.journal) { e in
                 VStack(alignment: .leading, spacing: 4) {
-                    Text("\(Fmt.when(e.at))\(e.mood.map { " " + mood($0) } ?? "")").font(.caption).foregroundStyle(.secondary)
-                    Text(e.body).font(.callout)
+                    Text("\(Fmt.when(e.at))\(e.mood.map { " " + mood($0) } ?? "")").font(HV.text(12)).foregroundStyle(HV.faint)
+                    Text(e.body).font(HV.text(14)).foregroundStyle(HV.ink)
                 }
-                .padding(.vertical, 2)
-            }
-        } header: {
-            HStack {
-                Text("Journal this week")
-                Spacer()
-                Button("Ask me a question") { app.openMartha(.init(prompt: "Ask me one good question to journal on tonight, based on my day.", send: true)) }
-                    .font(.caption).textCase(nil)
+                .padding(.leading, 10)
+                .overlay(alignment: .leading) { Rectangle().fill(HV.sleep.opacity(0.6)).frame(width: 2) }
             }
         }
+        .hvCard()
     }
 
     @ViewBuilder private func notes(_ f: LifeFeed) -> some View {
         if !f.notes.isEmpty {
-            Section("Quick notes") {
+            VStack(alignment: .leading, spacing: 10) {
+                HvLabel("Quick notes")
                 ForEach(f.notes) { n in
                     VStack(alignment: .leading, spacing: 2) {
-                        Text(n.body).font(.callout)
-                        Text([n.business, Fmt.when(n.at)].compactMap { $0 }.joined(separator: " · ")).font(.caption).foregroundStyle(.secondary)
+                        Text(n.body).font(HV.text(14)).foregroundStyle(HV.ink)
+                        Text([n.business, Fmt.when(n.at)].compactMap { $0 }.joined(separator: " · ")).font(HV.text(12)).foregroundStyle(HV.faint)
                     }
                 }
             }
+            .hvCard()
         }
     }
 

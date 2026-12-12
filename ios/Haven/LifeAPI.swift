@@ -12,6 +12,9 @@ struct HealthFeed: Codable {
     var week: [WeekDay]
     var goal: String?
     var review: String?
+    var days: [VitalDay]?
+    var sleepNeed: Double?
+    var martha: String?
 
     struct Vitals: Codable { var recovery: Double?; var sleepHours: Double?; var sleepPerf: Double?; var strain: Double?; var hrv: Double?; var restingHr: Double?; var steps: Double?; var scored: Bool; var day: String? }
     struct Water: Codable { var ml: Int; var targetMl: Int; var glassMl: Int; var glasses: Int; var goalGlasses: Int }

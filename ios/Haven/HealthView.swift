@@ -1,51 +1,54 @@
 import SwiftUI
 import Charts
 
-/// The native Health tab (Phase 2): today's body, water as glasses, food against target, training this week,
-/// weight trend. Everything is logged by telling Martha; water is the one-tap exception.
+/// The Health tab, drawn like Haven's web Health page (12 Dec, Nitya): Martha's line beside a lit
+/// recovery dial, then "Body today" with the recovery, strain and sleep dials, 7-day bars, HRV and
+/// heart-rate lines; then water as glasses, food, training and weight. Logging is a message to Martha;
+/// water is the one-tap exception.
 struct HealthView: View {
     @EnvironmentObject var app: AppModel
     @StateObject private var model = FeedModel<HealthFeed>(path: "api/app/health", key: "health")
 
     var body: some View {
-        NavigationStack {
-            List {
-                Section {
+        GeometryReader { g in
+            ScrollView {
+                VStack(alignment: .leading, spacing: 14) {
+                    Text("Health").font(HV.text(g.size.width >= 640 ? 26 : 22, .semibold)).foregroundStyle(HV.ink)
                     AskRow(placeholder: "Tell Martha what you ate, weighed or trained", lead: "Log this for my health (meal, weight, workout or how I feel; work out which):")
-                }
-                if let f = model.feed {
-                    vitals(f)
-                    water(f)
-                    food(f)
-                    training(f)
-                    weight(f)
-                    if let r = f.review, !r.isEmpty {
-                        Section("Martha's last weekly review") {
-                            Text(r).font(.callout).foregroundStyle(.secondary)
+                        .padding(12)
+                        .background(HV.raised, in: RoundedRectangle(cornerRadius: 12))
+                        .overlay(RoundedRectangle(cornerRadius: 12).stroke(HV.line, lineWidth: 1))
+                    if let f = model.feed {
+                        if g.size.width >= 760 {
+                            HStack(alignment: .top, spacing: 14) {
+                                VStack(spacing: 14) { hero(f, wide: true); bodyToday(f) }.frame(maxWidth: .infinity)
+                                VStack(spacing: 14) { water(f); food(f); training(f); weight(f); goals(f) }.frame(maxWidth: .infinity)
+                            }
+                        } else {
+                            hero(f, wide: false)
+                            bodyToday(f)
+                            water(f)
+                            food(f)
+                            training(f)
+                            weight(f)
+                            goals(f)
                         }
+                    } else if model.loading {
+                        ProgressView().frame(maxWidth: .infinity).padding(.top, 80)
+                    } else if model.failed {
+                        Text("Couldn't load Health. Pull down to try again.").font(HV.text(14)).foregroundStyle(HV.muted)
                     }
-                    // Goals change about once a month (Nitya, 12 Dec), so they sit at the bottom.
-                    Section {
-                        if let g = f.goal { Text(g).font(.callout).foregroundStyle(.secondary) }
-                        Button { app.openMartha(.init(prompt: "Coach me today: given my recovery, my plan and what I've eaten so far, what should I do for training and food today?", send: true)) } label: {
-                            Label("Coach me today", systemImage: "figure.run")
-                        }
-                        Button { app.openMartha(.init(prompt: f.goal == nil ? "Let's set my fitness goals and make my workout and diet plans." : "Let's update my fitness goals and plans.", send: true)) } label: {
-                            Label(f.goal == nil ? "Set my goals" : "Update goals", systemImage: "target")
-                        }
-                        Button { app.page = .init(path: "/health") } label: { Label("Full Health page", systemImage: "rectangle.stack") }
-                    }
-                } else if model.loading {
-                    HStack { Spacer(); ProgressView(); Spacer() }.listRowBackground(Color.clear)
-                } else if model.failed {
-                    Text("Couldn't load Health. Pull down to try again.").foregroundStyle(.secondary)
                 }
+                .padding(.horizontal, g.size.width >= 640 ? 28 : 16)
+                .padding(.top, 12)
+                .padding(.bottom, 28)
+                .frame(maxWidth: 1300)
+                .frame(maxWidth: .infinity)
             }
-            .listStyle(.insetGrouped)
             .refreshable { await model.load() }
-            .navigationTitle("Health")
-            .overlay(alignment: .bottom) { Toast(text: model.toast).animation(.spring, value: model.toast) }
         }
+        .hvPage()
+        .overlay(alignment: .bottom) { Toast(text: model.toast).animation(.spring, value: model.toast) }
         .task {
             await model.load()
             // Steps and smart-scale weight from Apple Health, then show them.
@@ -55,113 +58,209 @@ struct HealthView: View {
         .onReceive(NotificationCenter.default.publisher(for: UIApplication.willEnterForegroundNotification)) { _ in Task { await model.load() } }
     }
 
-    // MARK: Sections
+    // MARK: Top card: Martha + recovery
 
-    @ViewBuilder private func vitals(_ f: HealthFeed) -> some View {
-        Section {
-            HStack(spacing: 0) {
-                stat("Recovery", f.vitals.recovery.map { "\(Int($0))%" }, color: Palette.recovery(f.vitals.recovery))
-                Divider()
-                stat("Sleep", f.vitals.sleepHours.map { String(format: "%.1fh", $0) }, color: .purple)
-                Divider()
-                stat("Strain", f.vitals.strain.map { String(format: "%.1f", $0) }, color: .blue)
+    @ViewBuilder private func hero(_ f: HealthFeed, wide: Bool) -> some View {
+        let v = f.vitals
+        let band = HV.recoveryBand(v.recovery)
+        let days = f.days ?? []
+        VStack(alignment: .leading, spacing: 16) {
+            HStack(alignment: .top, spacing: 18) {
+                VStack(spacing: 10) {
+                    Dial(value: v.recovery, color: band.color, size: wide ? 140 : 118, stroke: 11, unit: "%", caption: "recovery")
+                    Text(band.word).font(HV.text(13, .medium)).foregroundStyle(band.color)
+                    if !days.isEmpty { RecoveryBars(days: days, today: f.day, height: 22, labels: false).frame(width: wide ? 140 : 118) }
+                }
+                VStack(alignment: .leading, spacing: 6) {
+                    Text("From Martha").font(HV.text(12)).foregroundStyle(HV.muted)
+                    Text(f.martha ?? (v.scored ? "Recovery \(Int(v.recovery ?? 0))% today." : "Whoop hasn't scored last night yet."))
+                        .font(HV.text(wide ? 20 : 17)).foregroundStyle(HV.ink).lineLimit(8)
+                }
             }
-            .padding(.vertical, 4)
-            if !f.vitals.scored {
-                Text("Whoop hasn't scored today yet.").font(.caption).foregroundStyle(.secondary)
-            } else if let hrv = f.vitals.hrv {
-                Text("HRV \(Int(hrv)) ms\(f.vitals.restingHr.map { " · resting HR \(Int($0))" } ?? "")").font(.caption).foregroundStyle(.secondary)
+            HStack(spacing: 8) {
+                VStack(alignment: .leading, spacing: 6) {
+                    Text("Sleep").font(HV.text(12)).foregroundStyle(HV.muted)
+                    HStack(alignment: .firstTextBaseline, spacing: 2) {
+                        Text(v.sleepHours.map { String(format: "%gh", ($0 * 10).rounded() / 10) } ?? "—").font(HV.big(18))
+                        if let need = f.sleepNeed { Text("/ \(String(format: "%g", need))h").font(HV.text(12)).foregroundStyle(HV.muted) }
+                    }
+                    HvBar(fraction: (v.sleepPerf ?? 0) / 100, color: HV.sleep)
+                    Text(v.sleepPerf.map { "\(Int($0))% · \(HV.sleepBand($0).word)" } ?? "").font(HV.text(11)).foregroundStyle(HV.muted)
+                }
+                .tile()
+                VStack(alignment: .leading, spacing: 6) {
+                    StrainGauge(value: v.strain, size: 44, stroke: 5, caption: false)
+                    Text("Strain").font(HV.text(12)).foregroundStyle(HV.muted)
+                    Text("\(HV.strainWord(v.strain)) · of 21").font(HV.text(11)).foregroundStyle(HV.muted)
+                }
+                .tile()
+                VStack(alignment: .leading, spacing: 6) {
+                    Text("HRV").font(HV.text(12)).foregroundStyle(HV.muted)
+                    HStack(alignment: .firstTextBaseline, spacing: 2) {
+                        Text(v.hrv.map { "\(Int($0))" } ?? "—").font(HV.big(18))
+                        Text("ms").font(HV.text(12)).foregroundStyle(HV.muted)
+                    }
+                    Spark(values: days.map(\.hrv), color: HV.ink, height: 16)
+                    DeltaText(values: days.map(\.hrv), betterUp: true, unit: " ms")
+                }
+                .tile()
             }
-            if let steps = f.vitals.steps {
-                Label("\(Int(steps).formatted()) steps today", systemImage: "figure.walk").font(.caption).foregroundStyle(.secondary)
+            if let steps = v.steps {
+                Label("\(Int(steps).formatted()) steps today", systemImage: "figure.walk").font(HV.text(12)).foregroundStyle(HV.muted)
             }
         }
+        .hvCard(padding: 16)
     }
 
-    private func stat(_ title: String, _ value: String?, color: Color) -> some View {
-        VStack(spacing: 4) {
-            Text(value ?? "–").font(.title2.weight(.semibold).monospacedDigit()).foregroundStyle(value == nil ? Color.secondary : color)
-            Text(title).font(.caption).foregroundStyle(.secondary)
+    // MARK: Body today: three dials and the week
+
+    @ViewBuilder private func bodyToday(_ f: HealthFeed) -> some View {
+        let v = f.vitals
+        let band = HV.recoveryBand(v.recovery)
+        let sleep = HV.sleepBand(v.sleepPerf)
+        let days = f.days ?? []
+        VStack(alignment: .leading, spacing: 16) {
+            HStack { HvLabel("Body today"); Spacer(); Text("From Whoop").font(HV.text(12)).foregroundStyle(HV.muted) }
+            HStack(alignment: .top, spacing: 8) {
+                VStack(spacing: 8) {
+                    Dial(value: v.recovery, color: band.color, size: 96, stroke: 9, unit: "%", caption: "recovery")
+                    Text(band.word).font(HV.text(14, .medium)).foregroundStyle(band.color)
+                    Text([v.restingHr.map { "RHR \(Int($0))" }, v.hrv.map { "HRV \(Int($0)) ms" }].compactMap { $0 }.joined(separator: " · "))
+                        .font(HV.text(11)).foregroundStyle(HV.muted).multilineTextAlignment(.center)
+                }
+                .frame(maxWidth: .infinity)
+                VStack(spacing: 8) {
+                    StrainGauge(value: v.strain, size: 96, stroke: 9)
+                    Text("Strain").font(HV.text(14, .medium)).foregroundStyle(HV.ink)
+                    Text("\(HV.strainWord(v.strain)) day so far · 0–21").font(HV.text(11)).foregroundStyle(HV.muted).multilineTextAlignment(.center)
+                }
+                .frame(maxWidth: .infinity)
+                VStack(spacing: 8) {
+                    Dial(value: v.sleepPerf, color: HV.sleep, size: 96, stroke: 9,
+                         center: v.sleepHours.map { String(format: "%gh", ($0 * 10).rounded() / 10) } ?? "—",
+                         caption: f.sleepNeed.map { "of \(String(format: "%g", $0))h needed" })
+                    Text("Sleep\(v.sleepPerf.map { " · \(Int($0))%" } ?? "")").font(HV.text(14, .medium)).foregroundStyle(HV.ink)
+                    Text(sleep.word).font(HV.text(11)).foregroundStyle(sleep.color)
+                }
+                .frame(maxWidth: .infinity)
+            }
+            if !days.isEmpty {
+                Divider().overlay(HV.line)
+                HStack(alignment: .top, spacing: 18) {
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text("Recovery · 7 days").font(HV.text(13)).foregroundStyle(HV.muted)
+                        RecoveryBars(days: days, today: f.day, height: 50)
+                    }
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text("Sleep vs need · 7 nights").font(HV.text(13)).foregroundStyle(HV.muted)
+                        SleepBars(days: days, today: f.day, height: 50)
+                    }
+                }
+                HStack(alignment: .top, spacing: 18) {
+                    VStack(alignment: .leading, spacing: 6) {
+                        HStack { Text("HRV").font(HV.text(13)).foregroundStyle(HV.muted); Spacer(); DeltaText(values: days.map(\.hrv), betterUp: true, unit: " ms") }
+                        Spark(values: days.map(\.hrv), color: HV.good, height: 40)
+                        Text("Higher is better · dashed line is your 7-day average").font(HV.text(11)).foregroundStyle(HV.faint)
+                    }
+                    VStack(alignment: .leading, spacing: 6) {
+                        HStack { Text("Resting heart rate").font(HV.text(13)).foregroundStyle(HV.muted); Spacer(); DeltaText(values: days.map(\.restingHr), betterUp: false, unit: " bpm") }
+                        Spark(values: days.map(\.restingHr), color: Lane.color("family"), height: 40)
+                        Text("Lower is better").font(HV.text(11)).foregroundStyle(HV.faint)
+                    }
+                }
+            }
         }
-        .frame(maxWidth: .infinity)
+        .hvCard(padding: 16)
     }
+
+    // MARK: Water, food, training, weight
 
     @ViewBuilder private func water(_ f: HealthFeed) -> some View {
         let w = f.water
-        Section {
-            VStack(alignment: .leading, spacing: 10) {
-                HStack {
-                    Text("\(Fmt.litres(Double(w.ml))) of \(Fmt.litres(Double(w.targetMl))) L").font(.headline.monospacedDigit())
-                    Spacer()
-                    Text("\(w.glasses)/\(w.goalGlasses) glasses").font(.subheadline).foregroundStyle(.secondary)
-                }
-                // One drop per glass of the day's goal; filled ones are drunk.
-                LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 6), count: 7), spacing: 8) {
-                    ForEach(0..<max(w.goalGlasses, w.glasses), id: \.self) { i in
-                        Image(systemName: i < w.glasses ? "drop.fill" : "drop")
-                            .font(.system(size: 18))
-                            .foregroundStyle(i < w.glasses ? Palette.water : Color.secondary.opacity(0.5))
-                    }
-                }
-                HStack(spacing: 10) {
-                    Button {
-                        model.run("A glass logged.") { try await AppAPI.water(add: w.glassMl) }
-                    } label: {
-                        Label("A glass", systemImage: "plus").frame(maxWidth: .infinity)
-                    }
-                    .buttonStyle(.borderedProminent)
-                    .tint(Palette.water)
-                    Button {
-                        model.run("Big bottle logged.") { try await AppAPI.water(add: 750) }
-                    } label: {
-                        Text("Bottle 750").frame(maxWidth: .infinity)
-                    }
-                    .buttonStyle(.bordered)
-                    Button {
-                        model.run("Took one back.") { try await AppAPI.water(add: nil) }
-                    } label: {
-                        Image(systemName: "arrow.uturn.backward")
-                    }
-                    .buttonStyle(.bordered)
-                    .disabled(w.ml == 0)
-                    .accessibilityLabel("Undo the last glass")
+        VStack(alignment: .leading, spacing: 12) {
+            HStack(alignment: .firstTextBaseline) {
+                HvLabel("Water")
+                Spacer()
+                Text("\(Fmt.litres(Double(w.ml))) / \(Fmt.litres(Double(w.targetMl))) L").font(HV.big(15))
+                Text("· \(w.glasses)/\(w.goalGlasses)").font(HV.text(12)).foregroundStyle(HV.muted)
+            }
+            // One glass per glass of the day's goal; filled ones are drunk.
+            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 6), count: 8), spacing: 8) {
+                ForEach(0..<max(w.goalGlasses, w.glasses), id: \.self) { i in
+                    Image(systemName: i < w.glasses ? "waterbottle.fill" : "waterbottle")
+                        .font(.system(size: 18))
+                        .foregroundStyle(i < w.glasses ? HV.strain : HV.faint)
                 }
             }
-            .padding(.vertical, 4)
-        } header: {
-            Text("Water")
+            HStack(spacing: 8) {
+                pill("+ glass", filled: true) { model.run("A glass logged.") { try await AppAPI.water(add: w.glassMl) } }
+                pill("+ bottle 750") { model.run("Big bottle logged.") { try await AppAPI.water(add: 750) } }
+                Spacer()
+                Button { model.run("Took one back.") { try await AppAPI.water(add: nil) } } label: {
+                    Image(systemName: "arrow.uturn.backward").font(.system(size: 13)).foregroundStyle(HV.muted)
+                }
+                .buttonStyle(.plain)
+                .disabled(w.ml == 0)
+                .accessibilityLabel("Undo the last glass")
+            }
         }
+        .hvCard()
+    }
+
+    private func pill(_ title: String, filled: Bool = false, _ action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Text(title).font(HV.text(13, .medium))
+                .foregroundStyle(filled ? Color.white : HV.ink)
+                .padding(.horizontal, 12).frame(height: 30)
+                .background(filled ? HV.strain : HV.surface, in: Capsule())
+                .overlay(Capsule().stroke(filled ? .clear : HV.line, lineWidth: 1))
+        }
+        .buttonStyle(.plain)
     }
 
     @ViewBuilder private func food(_ f: HealthFeed) -> some View {
-        Section("Food today") {
-            Meter(title: "Calories", value: "\(f.food.kcal) / \(f.food.kcalTarget)", fraction: Double(f.food.kcal) / Double(max(1, f.food.kcalTarget)), color: f.food.kcal > f.food.kcalTarget ? Palette.warn : Palette.good)
-            Meter(title: "Protein", value: "\(f.food.protein) / \(f.food.proteinTarget) g", fraction: Double(f.food.protein) / Double(max(1, f.food.proteinTarget)), color: .orange)
+        VStack(alignment: .leading, spacing: 10) {
+            HvLabel("Food today")
+            meter("Calories", "\(f.food.kcal.formatted()) / \(f.food.kcalTarget.formatted()) kcal", Double(f.food.kcal) / Double(max(1, f.food.kcalTarget)), f.food.kcal > f.food.kcalTarget ? HV.warn : HV.goal)
+            meter("Protein", "\(f.food.protein) / \(f.food.proteinTarget) g", Double(f.food.protein) / Double(max(1, f.food.proteinTarget)), HV.good)
             if f.food.meals.isEmpty {
-                Text("Nothing logged yet. Tell Martha what you ate above.").font(.callout).foregroundStyle(.secondary)
+                Text("Nothing logged yet. Tell Martha what you ate above.").font(HV.text(13)).foregroundStyle(HV.muted)
             }
             ForEach(f.food.meals) { m in
-                HStack(alignment: .firstTextBaseline) {
-                    Text(Fmt.time(m.at)).font(.caption.monospacedDigit()).foregroundStyle(.secondary).frame(width: 52, alignment: .leading)
-                    Text(m.text).lineLimit(2)
+                HStack(alignment: .firstTextBaseline, spacing: 10) {
+                    Text(Fmt.time(m.at)).font(HV.text(12).monospacedDigit()).foregroundStyle(HV.muted).frame(width: 56, alignment: .leading)
+                    Text(m.text).font(HV.text(14)).foregroundStyle(HV.ink).lineLimit(2)
                     Spacer()
-                    if let k = m.kcal { Text("\(Int(k))").font(.caption.monospacedDigit()).foregroundStyle(.secondary) }
+                    if let k = m.kcal { Text("\(Int(k))").font(HV.text(12).monospacedDigit()).foregroundStyle(HV.muted) }
                 }
             }
+        }
+        .hvCard()
+    }
+
+    private func meter(_ title: String, _ value: String, _ fraction: Double, _ color: Color) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack { Text(title).font(HV.text(13)).foregroundStyle(HV.muted); Spacer(); Text(value).font(HV.text(13).monospacedDigit()).foregroundStyle(HV.ink) }
+            HvBar(fraction: fraction, color: color, height: 5, marker: 1 / max(1, fraction > 1 ? fraction : 1))
         }
     }
 
     @ViewBuilder private func training(_ f: HealthFeed) -> some View {
         let t = f.training
-        Section("Training") {
-            if t.active {
-                Button { app.showTraining = true } label: { Label("Back to your workout", systemImage: "timer") }
-                    .font(.headline)
+        VStack(alignment: .leading, spacing: 12) {
+            HStack {
+                HvLabel("Training")
+                Spacer()
+                Button { app.showTraining = true } label: {
+                    Label(t.active ? "Back to your workout" : "Start a workout", systemImage: t.active ? "timer" : "dumbbell")
+                        .font(HV.text(12, .medium)).foregroundStyle(t.active ? HV.good : HV.ink)
+                }
+                .buttonStyle(.plain)
             }
             if let s = t.today, !s.isEmpty {
-                VStack(alignment: .leading, spacing: 4) {
-                    Text("Today's plan").font(.caption).foregroundStyle(.secondary)
-                    Text(s).font(.callout)
+                VStack(alignment: .leading, spacing: 3) {
+                    Text("Today's plan").font(HV.text(11)).foregroundStyle(HV.muted)
+                    Text(s).font(HV.text(14)).foregroundStyle(HV.ink)
                 }
             }
             HStack(spacing: 16) {
@@ -170,24 +269,22 @@ struct HealthView: View {
             }
             ForEach(t.recent, id: \.self) { w in
                 HStack {
-                    Text(w.kind.capitalized)
+                    Text(w.kind.capitalized).font(HV.text(13)).foregroundStyle(HV.ink)
                     Spacer()
                     Text([w.minutes.map { "\(Int($0)) min" }, short(w.day)].compactMap { $0 }.joined(separator: " · "))
-                        .font(.caption).foregroundStyle(.secondary)
+                        .font(HV.text(11)).foregroundStyle(HV.muted)
                 }
             }
-            if !t.active {
-                Button { app.showTraining = true } label: { Label("Start a workout", systemImage: "dumbbell") }
-            }
         }
+        .hvCard()
     }
 
     private func count(_ title: String, _ n: Int, _ goal: Int) -> some View {
         VStack(alignment: .leading, spacing: 6) {
-            Text("\(title) \(n)/\(goal) this week").font(.subheadline)
-            HStack(spacing: 4) {
+            Text("\(title) \(n)/\(goal) this week").font(HV.text(13)).foregroundStyle(HV.ink)
+            HStack(spacing: 3) {
                 ForEach(0..<max(goal, n), id: \.self) { i in
-                    Capsule().fill(i < n ? Palette.good : Color.primary.opacity(0.1)).frame(height: 6)
+                    Capsule().fill(i < n ? HV.good : HV.line).frame(height: 5)
                 }
             }
         }
@@ -197,28 +294,50 @@ struct HealthView: View {
     @ViewBuilder private func weight(_ f: HealthFeed) -> some View {
         let w = f.weight
         if let latest = w.latest {
-            Section("Weight") {
+            VStack(alignment: .leading, spacing: 10) {
                 HStack(alignment: .firstTextBaseline) {
-                    Text(String(format: "%.1f kg", latest)).font(.title3.weight(.semibold).monospacedDigit())
-                    if let s = w.start, s != latest {
-                        let d = latest - s
-                        Text(String(format: "%+.1f", d)).font(.subheadline.monospacedDigit()).foregroundStyle(.secondary)
-                    }
+                    HvLabel("Weight")
                     Spacer()
-                    if let t = w.target { Text(String(format: "goal %.0f", t)).font(.caption).foregroundStyle(.secondary) }
+                    Text(String(format: "%.1f kg", latest)).font(HV.big(16))
+                    if let s = w.start, s != latest {
+                        Text(String(format: "%+.1f", latest - s)).font(HV.text(12).monospacedDigit()).foregroundStyle(HV.muted)
+                    }
+                    if let t = w.target { Text(String(format: "· goal %.0f", t)).font(HV.text(12)).foregroundStyle(HV.muted) }
                 }
                 if w.points.count > 1 {
                     Chart(w.points, id: \.day) { p in
                         LineMark(x: .value("Day", p.day), y: .value("kg", p.kg))
                             .interpolationMethod(.catmullRom)
-                            .foregroundStyle(Palette.good)
+                            .foregroundStyle(HV.good)
                     }
                     .chartXAxis(.hidden)
+                    .chartYAxis { AxisMarks { _ in AxisValueLabel().foregroundStyle(HV.faint) } }
                     .chartYScale(domain: .automatic(includesZero: false))
                     .frame(height: 90)
                 }
             }
+            .hvCard()
         }
+    }
+
+    // Goals change about once a month (Nitya, 12 Dec), so they sit at the bottom.
+    @ViewBuilder private func goals(_ f: HealthFeed) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            if let r = f.review, !r.isEmpty {
+                HvLabel("Martha's last weekly review")
+                Text(r).font(HV.text(13)).foregroundStyle(HV.muted)
+                Divider().overlay(HV.line)
+            }
+            if let g = f.goal {
+                HvLabel("Your goals")
+                Text(g).font(HV.text(13)).foregroundStyle(HV.muted)
+            }
+            HStack(spacing: 8) {
+                pill("Coach me today") { app.openMartha(.init(prompt: "Coach me today: given my recovery, my plan and what I've eaten so far, what should I do for training and food today?", send: true)) }
+                pill(f.goal == nil ? "Set my goals" : "Update goals") { app.openMartha(.init(prompt: f.goal == nil ? "Let's set my fitness goals and make my workout and diet plans." : "Let's update my fitness goals and plans.", send: true)) }
+            }
+        }
+        .hvCard()
     }
 
     private func short(_ ymd: String) -> String {
@@ -226,5 +345,14 @@ struct HealthView: View {
         f.dateFormat = "yyyy-MM-dd"
         guard let d = f.date(from: ymd) else { return ymd }
         return Calendar.current.isDateInToday(d) ? "today" : d.formatted(.dateTime.weekday(.abbreviated))
+    }
+}
+
+private extension View {
+    /// The small inner tiles of the top card (Sleep, Strain, HRV).
+    func tile() -> some View {
+        self.padding(12)
+            .frame(maxWidth: .infinity, minHeight: 112, alignment: .topLeading)
+            .background(HV.surface, in: RoundedRectangle(cornerRadius: 10))
     }
 }

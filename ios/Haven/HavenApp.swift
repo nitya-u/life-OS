@@ -211,10 +211,15 @@ struct RootView: View {
     @EnvironmentObject var model: AppModel
 
     var body: some View {
-        if model.paired {
-            MainTabs()
-        } else {
-            PairView()
+        Group {
+            if model.paired {
+                MainTabs()
+            } else {
+                PairView()
+            }
         }
+        // Haven's web look is dark by default (12 Dec, Nitya wanted the old look back everywhere).
+        .preferredColorScheme(.dark)
+        .tint(HV.accent)
     }
 }
