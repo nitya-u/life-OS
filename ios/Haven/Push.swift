@@ -100,10 +100,9 @@ enum QuickAction {
 final class SceneDelegate: NSObject, UIWindowSceneDelegate {
     func scene(_ scene: UIScene, willConnectTo session: UISceneSession, options connectionOptions: UIScene.ConnectionOptions) {
         #if targetEnvironment(macCatalyst)
-        // Fits a 13" MacBook Air with room to spare; grows to fill a 24" display.
+        // Wide enough for the web app's desktop layout (1024 CSS px) on a 13" MacBook Air; grows to fill a 24" display.
         if let ws = scene as? UIWindowScene {
-            ws.sizeRestrictions?.minimumSize = CGSize(width: 900, height: 620)
-            ws.titlebar?.titleVisibility = .hidden
+            ws.sizeRestrictions?.minimumSize = CGSize(width: 1024, height: 680)
         }
         #endif
     }

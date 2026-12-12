@@ -11,6 +11,8 @@ struct HavenWebView: UIViewRepresentable {
     /// The Dashboard tab: on a wide (unfolded) screen, lay the page out at desktop width and scale it to fit,
     /// so Haven's big-screen card dashboard shows instead of the phone layout.
     var wide = false
+    /// The Mac window: the full desktop site (its own sidebar), and tells AppModel which page is showing.
+    var desktop = false
 
     func makeCoordinator() -> Coordinator { Coordinator() }
 
@@ -41,9 +43,14 @@ struct HavenWebView: UIViewRepresentable {
         web.backgroundColor = .systemBackground
         web.scrollView.backgroundColor = .systemBackground
 
-        let refresh = UIRefreshControl()
-        refresh.addTarget(context.coordinator, action: #selector(Coordinator.pulled(_:)), for: .valueChanged)
-        web.scrollView.refreshControl = refresh
+        if desktop {
+            context.coordinator.desktop = true
+            web.allowsBackForwardNavigationGestures = true
+        } else {
+            let refresh = UIRefreshControl()
+            refresh.addTarget(context.coordinator, action: #selector(Coordinator.pulled(_:)), for: .valueChanged)
+            web.scrollView.refreshControl = refresh
+        }
 
         context.coordinator.web = web
         context.coordinator.training.web = web
@@ -61,6 +68,7 @@ struct HavenWebView: UIViewRepresentable {
         let training = TrainingBridge()
         var lastRoute: UUID?
         var wide = false
+        var desktop = false
         private var lastWidth: CGFloat = 0
 
         /// Desktop layout (1024 CSS px, scaled down) when the screen is unfolded; the phone layout when folded.
@@ -122,6 +130,12 @@ struct HavenWebView: UIViewRepresentable {
         func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
             fit(width: lastWidth > 0 ? lastWidth : webView.bounds.width)
             guard let url = webView.url, isHaven(url) else { return }
+            if desktop, !url.path.hasPrefix("/login"), !url.path.hasPrefix("/auth") {
+                var p = url.path.isEmpty ? "/" : url.path
+                let q = (url.query ?? "").split(separator: "&").filter { $0 != "martha=1" }.joined(separator: "&")
+                if !q.isEmpty { p += "?" + q }
+                AppModel.shared.macPath = p
+            }
             if url.path.hasPrefix("/login") {
                 signIn()
                 return

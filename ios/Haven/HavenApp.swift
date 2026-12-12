@@ -14,6 +14,7 @@ struct HavenApp: App {
                 .environmentObject(model)
                 .onOpenURL { model.handle($0) }
         }
+        .commands { MacCommands() }
         .onChange(of: phase) { _, now in
             switch now {
             case .active:
@@ -49,6 +50,12 @@ final class AppModel: ObservableObject {
     @Published var showCall = false
 
     struct PageSheet: Identifiable { var path: String; var id = UUID() }
+    /// Mac (12 Dec, Nitya): the window is Haven's desktop web app, exactly as in a browser.
+    /// Links, notifications and menu commands steer it through this route.
+    @Published var macRoute = Route(path: "/")
+    /// The page the Mac window is on now, so Ask Martha and Reload stay on it.
+    var macPath = "/"
+    private var isMac: Bool { Device.kind == .mac }
     @Published var pairError: String?
     @Published var pairing = false
 
@@ -87,6 +94,11 @@ final class AppModel: ObservableObject {
     /// A live voice call with Martha, over whatever page you're on (side rail, home-screen shortcut, haven://call).
     func callMartha() {
         guard paired else { return }
+        if isMac {
+            // The desktop web app's in-window call (the same as Call Martha in its sidebar).
+            macRoute = Route(path: "/talk?start=1")
+            return
+        }
         // iPhone and iPad: a native call through CallKit (12 Dec). Mac: the in-app web call.
         if MarthaCall.available {
             let covered = martha != nil || page != nil || showTraining || showCalendar
@@ -103,6 +115,11 @@ final class AppModel: ObservableObject {
     }
 
     func openMartha(_ seed: MarthaSeed = MarthaSeed()) {
+        if isMac {
+            // The web app's own Martha panel, over the page you're on.
+            macRoute = Route(path: macPath, openMartha: true)
+            return
+        }
         // Only one sheet at a time: close a page, training or the calendar first, then open Martha.
         let covered = page != nil || showTraining || showCalendar
         page = nil
@@ -117,6 +134,10 @@ final class AppModel: ObservableObject {
 
     /// Widget taps, notification taps and links: the right tab for the page, or a sheet for anything else.
     func open(path: String) {
+        if isMac {
+            macRoute = Route(path: path.hasPrefix("/") ? path : "/")
+            return
+        }
         let hadMartha = martha != nil
         martha = nil
         let p = path.split(separator: "?").first.map(String.init) ?? "/"
@@ -215,6 +236,28 @@ struct RootView: View {
             MainTabs()
         } else {
             PairView()
+        }
+    }
+}
+
+/// The Mac menu bar: jump between Haven's pages, Martha, reload.
+struct MacCommands: Commands {
+    var body: some Commands {
+        CommandMenu("Go") {
+            Button("Home") { AppModel.shared.open(path: "/") }.keyboardShortcut("1", modifiers: .command)
+            Button("Tasks") { AppModel.shared.open(path: "/tasks") }.keyboardShortcut("2", modifiers: .command)
+            Button("Calendar") { AppModel.shared.open(path: "/calendar") }.keyboardShortcut("3", modifiers: .command)
+            Button("Health") { AppModel.shared.open(path: "/health") }.keyboardShortcut("4", modifiers: .command)
+            Button("Money") { AppModel.shared.open(path: "/money") }.keyboardShortcut("5", modifiers: .command)
+            Button("Life") { AppModel.shared.open(path: "/life") }.keyboardShortcut("6", modifiers: .command)
+            Divider()
+            Button("Ask Martha") { AppModel.shared.openMartha() }.keyboardShortcut("k", modifiers: .command)
+            Button("Call Martha") { AppModel.shared.callMartha() }.keyboardShortcut("c", modifiers: [.command, .shift])
+            Divider()
+            Button("Reload") {
+                let m = AppModel.shared
+                m.macRoute = AppModel.Route(path: m.macPath)
+            }.keyboardShortcut("r", modifiers: .command)
         }
     }
 }

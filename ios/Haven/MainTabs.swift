@@ -145,36 +145,14 @@ enum AppSection: CaseIterable, Identifiable {
     }
 }
 
-/// Mac: sidebar + detail, Martha and Call in the toolbar, keyboard shortcuts for everything.
+/// Mac (Nitya, 12 Dec): Haven's desktop web app, the same layout as in a browser on the 13", 16" and 24" screens,
+/// with the website's own sidebar. The native extras are the menu bar (Go menu, ⌘K, ⇧⌘C) and notifications.
 private struct MacShell: View {
     @EnvironmentObject var model: AppModel
 
     var body: some View {
-        NavigationSplitView {
-            List(selection: Binding(get: { AppSection.allCases.first { $0.tab == model.tab } }, set: { if let s = $0 { model.tab = s.tab } })) {
-                ForEach(Array(AppSection.allCases.enumerated()), id: \.element) { i, s in
-                    Label(s.title, systemImage: s.icon)
-                        .tag(s)
-                        .keyboardShortcut(KeyEquivalent(Character("\(i + 1)")), modifiers: .command)
-                }
-            }
-            .navigationTitle("Haven")
-            .navigationSplitViewColumnWidth(min: 180, ideal: 210)
-            .safeAreaInset(edge: .bottom) {
-                VStack(spacing: 8) {
-                    Button { model.openMartha() } label: { Label("Ask Martha", systemImage: "sparkles").frame(maxWidth: .infinity) }
-                        .buttonStyle(.bordered)
-                        .keyboardShortcut("k", modifiers: .command)
-                    Button { model.callMartha() } label: { Label("Call Martha", systemImage: "phone.fill").frame(maxWidth: .infinity) }
-                        .buttonStyle(.borderedProminent)
-                        .tint(.green)
-                        .keyboardShortcut("c", modifiers: [.command, .shift])
-                }
-                .padding(12)
-            }
-        } detail: {
-            (AppSection.allCases.first { $0.tab == model.tab } ?? AppSection.dashboard).view
-        }
+        HavenWebView(route: model.macRoute, desktop: true)
+            .background(Color(.systemBackground))
     }
 }
 
