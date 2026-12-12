@@ -45,7 +45,11 @@
         "users:read.email",
         "chat:write",
         "reactions:read",
-        "search:read"
+        "search:read",
+        "im:write",
+        "mpim:write",
+        "reactions:write",
+        "files:write"
       ]
     }
   },

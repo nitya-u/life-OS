@@ -3,7 +3,7 @@ import { google } from "googleapis";
 import { adminClient } from "../supabase/admin";
 import { clientForAccount } from "../google/oauth";
 import { graph, mailboxRoot } from "../microsoft/graph";
-import { postAsNitya } from "../slack/slack";
+import { postAsNitya, resolveSlackTarget } from "../slack/slack";
 import { commentOnTask } from "../clickup/sync";
 import { parseAddressList } from "../google/gmail-parse";
 import { mergeRecipients, replyAllRecipients, type Recipients } from "./recipients";
@@ -188,7 +188,14 @@ export async function sendOutbound(id: string): Promise<{ status: string; detail
     switch (o.channel) {
       case "slack": {
         // A reply in an existing Slack conversation goes back into that thread ("channel:ts").
-        const [chan, ts] = o.thread_ref?.includes(":") ? o.thread_ref.split(":") : [o.target, undefined];
+        const [ref, ts] = o.thread_ref?.includes(":") ? o.thread_ref.split(":") : [o.target, undefined];
+        let chan = ref;
+        // Older drafts may hold a name instead of an id: look the person up now.
+        if (!o.thread_ref?.includes(":")) {
+          const r = await resolveSlackTarget(chan);
+          if ("missing" in r) throw new Error(`Couldn't find "${r.missing}" on Slack`);
+          chan = r.target;
+        }
         await postAsNitya(chan, o.body, chan.startsWith("D") ? undefined : ts);
         detail = `Sent on Slack to ${o.to_label}`;
         break;
