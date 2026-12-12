@@ -2,6 +2,8 @@ import "server-only";
 import { adminClient } from "../supabase/admin";
 import { healthDays } from "../life/data";
 import { addDays, istInstant, weekStartIST, ymdIST } from "../life/format";
+import { vitalDays, type VitalDayOut } from "./dashboard";
+import { brief } from "../life/data";
 import { dayBounds, dayStats, getProfile, trainingCounts, weightSeries } from "../health/stats";
 
 /** The native Health tab: today at a glance. Logging is a message to Martha; only water is a tap. */
@@ -15,6 +17,11 @@ export type AppHealth = {
   week: { day: string; kcal: number; burned: number | null; waterMl: number; recovery: number | null }[];
   goal: string | null;
   review: string | null;
+  /** Last 7 days of Whoop numbers, oldest first (dials, bars, HRV and heart-rate lines). */
+  days: VitalDayOut[];
+  sleepNeed: number | null;
+  /** Martha's line for the top card: today's brief headline. */
+  martha: string | null;
 };
 
 const DOW = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"];
@@ -29,7 +36,7 @@ export async function buildHealth(): Promise<AppHealth> {
   const { start, end } = dayBounds(today);
   type DB = Parameters<typeof healthDays>[0];
   const [vitals, profile, week, weights, meals, plans, review, training, water] = await Promise.all([
-    healthDays(d as unknown as DB, 3),
+    healthDays(d as unknown as DB, 7),
     getProfile(d),
     dayStats(d, ws, addDays(ws, 6)),
     weightSeries(d, 120),
@@ -40,6 +47,7 @@ export async function buildHealth(): Promise<AppHealth> {
     d.from("water_log").select("ml").gte("drank_at", istInstant(today, "00:00")),
   ]);
   // Steps come from Apple Health via the iPhone app (null until it has synced).
+  const b = await brief(d as unknown as DB).catch(() => null);
   const { data: stepRow } = await d.from("health_daily").select("steps").eq("day", today).maybeSingle();
 
   const v = vitals.find((x) => x.day === today) ?? null;
@@ -86,5 +94,8 @@ export async function buildHealth(): Promise<AppHealth> {
     week: week.map((x) => ({ day: x.day, kcal: Math.round(x.kcal_in), burned: x.kcal_burned == null ? null : Math.round(x.kcal_burned), waterMl: x.water_ml, recovery: x.recovery_pct })),
     goal: profile.confirmed_at ? profile.goal_summary : null,
     review: (review.data?.summary as string | undefined)?.slice(0, 600) ?? null,
+    days: vitalDays(vitals),
+    sleepNeed: r1(n((v as { sleep_need_hours?: number | null } | null)?.sleep_need_hours)),
+    martha: b?.body?.headline ?? null,
   };
 }

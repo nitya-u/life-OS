@@ -18,6 +18,7 @@ struct MainTabs: View {
 
     var body: some View {
         shell
+            .background(HV.bg.ignoresSafeArea())
             .sheet(item: $model.martha) { seed in
                 MarthaView(seed: seed)
                     .presentationDetents(Device.isPhone ? [.medium, .large] : [.large])
@@ -158,6 +159,8 @@ private struct MacShell: View {
                         .keyboardShortcut(KeyEquivalent(Character("\(i + 1)")), modifiers: .command)
                 }
             }
+            .scrollContentBackground(.hidden)
+            .background(HV.surface)
             .navigationTitle("Haven")
             .navigationSplitViewColumnWidth(min: 180, ideal: 210)
             .safeAreaInset(edge: .bottom) {
@@ -174,6 +177,8 @@ private struct MacShell: View {
             }
         } detail: {
             (AppSection.allCases.first { $0.tab == model.tab } ?? AppSection.dashboard).view
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .background(HV.bg.ignoresSafeArea())
         }
     }
 }
@@ -205,8 +210,8 @@ private struct TabBar: View {
             VStack(spacing: 4) { items }
                 .padding(.vertical, 6)
                 .padding(.horizontal, 4)
-                .background(.regularMaterial, in: Capsule())
-                .overlay(Capsule().strokeBorder(Color.primary.opacity(0.08)))
+                .background(HV.raised, in: Capsule())
+                .overlay(Capsule().strokeBorder(HV.line))
                 .shadow(color: .black.opacity(0.25), radius: 8, y: 2)
                 .padding(.bottom, 12)
                 .frame(maxHeight: .infinity, alignment: .bottom) // Nitya (12 Dec): sit low, clear of the clock and Wi-Fi at the top
@@ -214,16 +219,16 @@ private struct TabBar: View {
             VStack { Spacer(minLength: 0); VStack(spacing: 6) { items }; Spacer(minLength: 0) }
                 .frame(width: 76)
                 .padding(.vertical, 8)
-                .background(.bar)
-                .overlay(alignment: .leading) { Divider() }
+                .background(HV.surface)
+                .overlay(alignment: .leading) { Rectangle().fill(HV.line).frame(width: 1) }
         case .bottom:
             HStack(spacing: 0) { items }
                 .frame(maxWidth: 720)
                 .frame(maxWidth: .infinity)
                 .padding(.top, 6)
                 .padding(.bottom, 2)
-                .background(.bar)
-                .overlay(alignment: .top) { Divider() }
+                .background(HV.surface.ignoresSafeArea(edges: .bottom))
+                .overlay(alignment: .top) { Rectangle().fill(HV.line).frame(height: 1) }
         }
     }
 
@@ -241,7 +246,7 @@ private struct TabBar: View {
                     VStack(spacing: 3) {
                         Image(systemName: "phone.fill").font(.system(size: style == .bottom ? 14 : 18, weight: .semibold)).foregroundStyle(.white)
                             .frame(width: style == .bottom ? 28 : 36, height: style == .bottom ? 28 : 36).background(Color.green, in: Circle())
-                        Text("Call").font(.system(size: 10)).foregroundStyle(Color.secondary)
+                        Text("Call").font(.system(size: 10)).foregroundStyle(HV.muted)
                     }
                     .frame(maxWidth: style == .bottom ? .infinity : 68)
                     .padding(.vertical, style == .bottom ? 2 : 6)
@@ -266,7 +271,7 @@ private struct TabBar: View {
                     icon()
                         .font(.system(size: 19, weight: on ? .semibold : .regular))
                         .frame(width: 44, height: 44)
-                        .background(on ? Color.primary.opacity(0.14) : .clear, in: Circle())
+                        .background(on ? HV.hover : .clear, in: Circle())
                 } else {
                     VStack(spacing: 3) {
                         icon().font(.system(size: 20, weight: on ? .semibold : .regular)).frame(height: 22)
@@ -274,10 +279,10 @@ private struct TabBar: View {
                     }
                     .frame(maxWidth: style == .bottom ? .infinity : 68)
                     .padding(.vertical, style == .bottom ? 4 : 8)
-                    .background(on && style == .rail ? Color.accentColor.opacity(0.12) : .clear, in: RoundedRectangle(cornerRadius: 12))
+                    .background(on && style == .rail ? HV.hover : .clear, in: RoundedRectangle(cornerRadius: 12))
                 }
             }
-            .foregroundStyle(on ? (floating ? Color.primary : Color.accentColor) : Color.secondary)
+            .foregroundStyle(on ? HV.ink : HV.muted)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)

@@ -1,6 +1,8 @@
 import SwiftUI
 
 /// The Work tab (Nitya, 9 Dec): Today on your plate, To sort, Replies, Team. Open items only.
+/// Drawn like the web Tasks page (12 Dec): dark cards, pill tabs. On iPhone it stays a list so
+/// swipes work; on iPad, the unfolded Duo and the Mac it becomes a board of columns.
 struct WorkView: View {
     enum Section: String, CaseIterable { case today = "Today", sort = "To sort", replies = "Replies", team = "Team" }
 
@@ -12,45 +14,54 @@ struct WorkView: View {
     @State private var handing: WorkTask?
 
     var body: some View {
-        NavigationStack {
-            List {
-                Picker("Show", selection: $section) {
-                    ForEach(Section.allCases, id: \.self) { s in Text(label(s)).tag(s) }
-                }
-                .pickerStyle(.segmented)
-                .listRowInsets(EdgeInsets(top: 4, leading: 0, bottom: 4, trailing: 0))
-                .listRowBackground(Color.clear)
-
-                if let feed = work.feed {
-                    switch section {
-                    case .today: today(feed)
-                    case .sort: sort(feed)
-                    case .replies: replies(feed)
-                    case .team: team(feed)
-                    }
-                } else if work.loading {
-                    HStack { Spacer(); ProgressView(); Spacer() }.listRowBackground(Color.clear)
-                } else {
-                    empty("Couldn't load your work. Pull down to try again.")
-                }
+        GeometryReader { g in
+            Group {
+                if g.size.width >= 900 { board(width: g.size.width) } else { phone }
             }
-            .listStyle(.insetGrouped)
-            .refreshable { await work.load() }
-            .navigationTitle("Work")
-            .toolbar {
-                ToolbarItem(placement: .topBarTrailing) {
-                    Menu {
-                        Button { app.page = .init(path: "/tasks") } label: { Label("Full Tasks page", systemImage: "list.bullet.rectangle") }
-                        Button { app.page = .init(path: "/") } label: { Label("Home", systemImage: "house") }
-                        Button { app.page = .init(path: "/settings") } label: { Label("Settings", systemImage: "gear") }
-                    } label: { Image(systemName: "ellipsis.circle") }
-                }
-            }
-            .overlay(alignment: .bottom) { toast }
-            .sheet(item: $opened) { t in TaskSheet(task: t, inSort: work.feed?.sort.contains(t) == true, handOff: { handing = t }) }
-            .sheet(item: $handing) { t in HandOffSheet(task: t) }
         }
+        .hvPage()
+        .overlay(alignment: .bottom) { toast }
+        .sheet(item: $opened) { t in TaskSheet(task: t, inSort: work.feed?.sort.contains(t) == true, handOff: { handing = t }) }
+        .sheet(item: $handing) { t in HandOffSheet(task: t) }
         .task { await work.load() }
+    }
+
+    private var header: some View {
+        HStack(alignment: .firstTextBaseline) {
+            Text("Work").font(HV.text(22, .semibold)).foregroundStyle(HV.ink)
+            if let f = work.feed {
+                Text("\(f.plateCount) on your plate").font(HV.text(13)).foregroundStyle(HV.muted)
+            }
+            Spacer()
+            HvPill("What now?", icon: "sparkles") {
+                app.openMartha(.init(prompt: "What should I do next? Look at my plate, my calendar and what's overdue.", send: true))
+            }
+        }
+    }
+
+    // MARK: iPhone and folded Duo: one list, pill tabs, swipes
+
+    private var phone: some View {
+        List {
+            header.hvPlainRow()
+            HvChips(options: Section.allCases, selection: $section, label: label).hvPlainRow()
+            if let feed = work.feed {
+                switch section {
+                case .today: today(feed)
+                case .sort: sort(feed)
+                case .replies: replies(feed)
+                case .team: team(feed)
+                }
+            } else if work.loading {
+                ProgressView().frame(maxWidth: .infinity).padding(.top, 60).hvPlainRow()
+            } else {
+                empty("Couldn't load your work. Pull down to try again.")
+            }
+        }
+        .listStyle(.plain)
+        .scrollContentBackground(.hidden)
+        .environment(\.defaultMinListRowHeight, 0)
+        .refreshable { await work.load() }
     }
 
     private func label(_ s: Section) -> String {
@@ -75,6 +86,7 @@ struct WorkView: View {
             TaskRow(task: t, dim: !f.today.contains(t))
                 .contentShape(Rectangle())
                 .onTapGesture { opened = t }
+                .hvListRow()
                 .swipeActions(edge: .leading, allowsFullSwipe: true) {
                     Button { work.act(.init(kind: "task", id: t.id, action: "done"), done: "Closed.") } label: { Label("Done", systemImage: "checkmark") }.tint(.green)
                 }
@@ -85,9 +97,9 @@ struct WorkView: View {
         }
         if f.plateCount > f.today.count {
             Button(showAll ? "Only today" : "Show all \(f.plateCount) on my plate") { withAnimation { showAll.toggle() } }
-                .font(.footnote)
+                .font(HV.text(13)).foregroundStyle(HV.accent)
                 .frame(maxWidth: .infinity)
-                .listRowBackground(Color.clear)
+                .hvPlainRow()
         }
         if !rows.isEmpty {
             hint("Swipe right to close, left for tomorrow or to hand off. Tap for more.")
@@ -98,20 +110,17 @@ struct WorkView: View {
 
     @ViewBuilder private func sort(_ f: WorkFeed) -> some View {
         if f.sort.isEmpty { empty("Nothing new to sort.") }
-        ForEach(f.sort) { t in
-            VStack(alignment: .leading, spacing: 8) {
-                TaskRow(task: t).contentShape(Rectangle()).onTapGesture { opened = t }
-                HStack(spacing: 8) {
-                    Button("Mine") { work.act(.init(kind: "task", id: t.id, action: "accept"), done: "On your plate.") }
-                        .buttonStyle(.borderedProminent)
-                    Button("Hand off") { handing = t }.buttonStyle(.bordered)
-                    Button("Not mine") { work.act(.init(kind: "task", id: t.id, action: "clear", clear: "not_mine"), done: "Cleared. Martha will learn from it.") }
-                        .buttonStyle(.bordered)
-                        .tint(Color.secondary)
-                }
-                .controlSize(.small)
+        ForEach(f.sort) { t in sortCard(t).hvListRow() }
+    }
+
+    private func sortCard(_ t: WorkTask) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            TaskRow(task: t).contentShape(Rectangle()).onTapGesture { opened = t }
+            HStack(spacing: 8) {
+                HvPill("Mine", filled: true) { work.act(.init(kind: "task", id: t.id, action: "accept"), done: "On your plate.") }
+                HvPill("Hand off") { handing = t }
+                HvPill("Not mine", tint: HV.muted) { work.act(.init(kind: "task", id: t.id, action: "clear", clear: "not_mine"), done: "Cleared. Martha will learn from it.") }
             }
-            .padding(.vertical, 2)
         }
     }
 
@@ -119,22 +128,22 @@ struct WorkView: View {
 
     @ViewBuilder private func replies(_ f: WorkFeed) -> some View {
         if f.replies.isEmpty { empty("No one is waiting on a reply.") }
-        ForEach(f.replies) { r in
-            VStack(alignment: .leading, spacing: 6) {
-                Text(r.subject).font(.subheadline.weight(.semibold))
-                if let s = r.summary { Text(s).font(.footnote).foregroundStyle(.secondary).lineLimit(3) }
-                Text(meta([r.source == "Slack" ? "Slack" : r.account, r.business, r.at.map { ago($0) }])).font(.caption).foregroundStyle(.tertiary)
-                HStack(spacing: 8) {
-                    Button("Draft") {
-                        app.openMartha(.init(prompt: "Draft a reply to the thread \"\(r.subject)\" (thread id \(r.id)) from the account it arrived on.", send: true))
-                    }
-                    .buttonStyle(.borderedProminent)
-                    Button("Already replied") { work.act(.init(kind: "reply", id: r.id, action: "replied")) }.buttonStyle(.bordered)
-                    Button("No reply") { work.act(.init(kind: "reply", id: r.id, action: "no_reply")) }.buttonStyle(.bordered).tint(Color.secondary)
+        ForEach(f.replies) { r in replyCard(r).hvListRow() }
+    }
+
+    private func replyCard(_ r: ReplyItem) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text(r.subject).font(HV.text(15, .semibold)).foregroundStyle(HV.ink)
+            if let s = r.summary { Text(s).font(HV.text(13)).foregroundStyle(HV.muted).lineLimit(3) }
+            Text(meta([r.source == "Slack" ? "Slack" : r.account, r.business, r.at.map { ago($0) }])).font(HV.text(12)).foregroundStyle(HV.faint)
+            HStack(spacing: 8) {
+                HvPill("Draft", icon: "sparkles", filled: true) {
+                    app.openMartha(.init(prompt: "Draft a reply to the thread \"\(r.subject)\" (thread id \(r.id)) from the account it arrived on.", send: true))
                 }
-                .controlSize(.small)
+                HvPill("Already replied") { work.act(.init(kind: "reply", id: r.id, action: "replied")) }
+                HvPill("No reply", tint: HV.muted) { work.act(.init(kind: "reply", id: r.id, action: "no_reply")) }
             }
-            .padding(.vertical, 2)
+            .padding(.top, 4)
         }
     }
 
@@ -142,53 +151,138 @@ struct WorkView: View {
 
     @ViewBuilder private func team(_ f: WorkFeed) -> some View {
         if !f.suggestions.isEmpty {
-            SwiftUI.Section("Martha suggests handing off") {
-                ForEach(f.suggestions) { s in
-                    VStack(alignment: .leading, spacing: 6) {
-                        Text(s.title).font(.subheadline.weight(.semibold))
-                        Text(s.reason).font(.footnote).foregroundStyle(.secondary).lineLimit(3)
-                        HStack(spacing: 8) {
-                            Button("Hand to \(s.person.split(separator: " ").first.map(String.init) ?? s.person)") {
-                                work.act(.init(kind: "suggestion", id: s.id, action: "accept"), done: "Handed off.")
+            HvLabel("Martha suggests handing off").hvPlainRow()
+            ForEach(f.suggestions) { s in suggestionCard(s).hvListRow() }
+            HvLabel("With the team").hvPlainRow()
+        }
+        if f.team.isEmpty { empty("Nothing handed off right now.") }
+        ForEach(f.team) { t in teamCard(t).hvListRow() }
+    }
+
+    private func suggestionCard(_ s: HandoffSuggestion) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text(s.title).font(HV.text(15, .semibold)).foregroundStyle(HV.ink)
+            Text(s.reason).font(HV.text(13)).foregroundStyle(HV.muted).lineLimit(3)
+            HStack(spacing: 8) {
+                HvPill("Hand to \(s.person.split(separator: " ").first.map(String.init) ?? s.person)", filled: true) {
+                    work.act(.init(kind: "suggestion", id: s.id, action: "accept"), done: "Handed off.")
+                }
+                HvPill("Skip", tint: HV.muted) { work.act(.init(kind: "suggestion", id: s.id, action: "dismiss")) }
+            }
+            .padding(.top, 4)
+        }
+    }
+
+    private func teamCard(_ t: WorkTask) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            TaskRow(task: t).contentShape(Rectangle()).onTapGesture { opened = t }
+            HStack(spacing: 8) {
+                HvPill("Chase", filled: true) {
+                    app.openMartha(.init(prompt: "Draft a short chaser to \(t.withPerson ?? "whoever has it") about \"\(t.title)\". Show me before sending.", send: true, taskId: t.id, taskTitle: t.title))
+                }
+                HvPill("Take back") { work.act(.init(kind: "task", id: t.id, action: "takeback"), done: "Back on your plate.") }
+                HvPill("Done", tint: HV.good) { work.act(.init(kind: "task", id: t.id, action: "done"), done: "Closed.") }
+            }
+        }
+    }
+
+    // MARK: iPad, unfolded Duo and Mac: a board
+
+    private func board(width: CGFloat) -> some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 16) {
+                header
+                if let f = work.feed {
+                    HStack(alignment: .top, spacing: 16) {
+                        column("Today", count: f.today.count, icon: "sun.max") {
+                            let rows = showAll ? f.today + f.later : f.today
+                            if rows.isEmpty { quiet(f.plateCount == 0 ? "Nothing on your plate. Enjoy it." : "Nothing marked for today.") }
+                            ForEach(rows) { t in todayCard(t, dim: !f.today.contains(t)) }
+                            if f.plateCount > f.today.count {
+                                Button(showAll ? "Only today" : "Show all \(f.plateCount) on my plate") { withAnimation { showAll.toggle() } }
+                                    .buttonStyle(.plain).font(HV.text(13)).foregroundStyle(HV.accent)
                             }
-                            .buttonStyle(.borderedProminent)
-                            Button("Skip") { work.act(.init(kind: "suggestion", id: s.id, action: "dismiss")) }.buttonStyle(.bordered).tint(Color.secondary)
                         }
-                        .controlSize(.small)
+                        VStack(alignment: .leading, spacing: 16) {
+                            column("To sort", count: f.sort.count, icon: "tray") {
+                                if f.sort.isEmpty { quiet("Nothing new to sort.") }
+                                ForEach(f.sort) { t in sortCard(t).hvCard() }
+                            }
+                            if width < 1250 {
+                                column("Replies owed", count: f.replies.count, icon: "arrowshape.turn.up.left") {
+                                    if f.replies.isEmpty { quiet("No one is waiting on a reply.") }
+                                    ForEach(f.replies) { r in replyCard(r).hvCard() }
+                                }
+                            }
+                            column("With the team", count: f.team.count, icon: "person.2") {
+                                ForEach(f.suggestions) { s in suggestionCard(s).hvCard() }
+                                if f.team.isEmpty { quiet("Nothing handed off right now.") }
+                                ForEach(f.team) { t in teamCard(t).hvCard() }
+                            }
+                        }
+                        if width >= 1250 {
+                            column("Replies owed", count: f.replies.count, icon: "arrowshape.turn.up.left") {
+                                if f.replies.isEmpty { quiet("No one is waiting on a reply.") }
+                                ForEach(f.replies) { r in replyCard(r).hvCard() }
+                            }
+                        }
                     }
-                    .padding(.vertical, 2)
+                } else if work.loading {
+                    ProgressView().frame(maxWidth: .infinity).padding(.top, 80)
+                } else {
+                    quiet("Couldn't load your work. Pull down to try again.")
                 }
             }
+            .padding(.horizontal, 28).padding(.top, 12).padding(.bottom, 28)
+            .frame(maxWidth: 1500)
+            .frame(maxWidth: .infinity)
         }
-        SwiftUI.Section(f.suggestions.isEmpty ? "" : "With the team") {
-            if f.team.isEmpty { empty("Nothing handed off right now.") }
-            ForEach(f.team) { t in
-                VStack(alignment: .leading, spacing: 8) {
-                    TaskRow(task: t).contentShape(Rectangle()).onTapGesture { opened = t }
-                    HStack(spacing: 8) {
-                        Button("Chase") {
-                            app.openMartha(.init(prompt: "Draft a short chaser to \(t.withPerson ?? "whoever has it") about \"\(t.title)\". Show me before sending.", send: true, taskId: t.id, taskTitle: t.title))
-                        }
-                        .buttonStyle(.borderedProminent)
-                        Button("Take back") { work.act(.init(kind: "task", id: t.id, action: "takeback"), done: "Back on your plate.") }.buttonStyle(.bordered)
-                        Button("Done") { work.act(.init(kind: "task", id: t.id, action: "done"), done: "Closed.") }.buttonStyle(.bordered).tint(.green)
-                    }
-                    .controlSize(.small)
-                }
-                .padding(.vertical, 2)
+        .refreshable { await work.load() }
+    }
+
+    private func column<C: View>(_ title: String, count: Int, icon: String, @ViewBuilder _ content: () -> C) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: 6) {
+                Image(systemName: icon).font(.system(size: 12)).foregroundStyle(HV.muted)
+                Text(title).font(HV.text(14, .semibold)).foregroundStyle(HV.ink)
+                if count > 0 { Text("\(count)").font(HV.text(12)).foregroundStyle(HV.muted) }
+            }
+            content()
+        }
+        .frame(maxWidth: .infinity, alignment: .topLeading)
+    }
+
+    private func todayCard(_ t: WorkTask, dim: Bool) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            TaskRow(task: t, dim: dim).contentShape(Rectangle()).onTapGesture { opened = t }
+            HStack(spacing: 8) {
+                HvPill("Done", icon: "checkmark", tint: HV.good) { work.act(.init(kind: "task", id: t.id, action: "done"), done: "Closed.") }
+                HvPill("Tomorrow", icon: "moon") { work.act(.init(kind: "task", id: t.id, action: "tomorrow"), done: "Moved to tomorrow.") }
+                HvPill("Hand off") { handing = t }
             }
         }
+        .hvCard()
+        .contextMenu {
+            Button { opened = t } label: { Label("Open", systemImage: "arrow.up.right.square") }
+            Button { app.openMartha(.init(prompt: "Help me with \"\(t.title)\".", send: true, taskId: t.id, taskTitle: t.title)) } label: { Label("Ask Martha", systemImage: "sparkles") }
+        }
+    }
+
+    private func quiet(_ text: String) -> some View {
+        Text(text).font(HV.text(13)).foregroundStyle(HV.muted).frame(maxWidth: .infinity, alignment: .leading).hvCard()
     }
 
     // MARK: Bits
 
     private func empty(_ text: String) -> some View {
-        Text(text).foregroundStyle(.secondary).frame(maxWidth: .infinity).padding(.vertical, 24).listRowBackground(Color.clear)
+        Text(text).font(HV.text(14)).foregroundStyle(HV.muted).frame(maxWidth: .infinity).padding(.vertical, 24).hvPlainRow()
     }
 
     private func hint(_ text: String) -> some View {
-        Text(text).font(.caption).foregroundStyle(.tertiary).frame(maxWidth: .infinity).listRowBackground(Color.clear)
+        Text(text).font(HV.text(12)).foregroundStyle(HV.faint).frame(maxWidth: .infinity).hvPlainRow()
     }
+
+    // MARK: Toast
 
     @ViewBuilder private var toast: some View {
         if let t = work.toast {
@@ -222,24 +316,27 @@ struct TaskRow: View {
     var dim = false
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            Text(task.title).font(.subheadline.weight(.semibold)).foregroundStyle(dim ? .secondary : .primary)
+        VStack(alignment: .leading, spacing: 5) {
+            Text(task.title).font(HV.text(15, .semibold)).foregroundStyle(dim ? HV.muted : HV.ink)
             if let d = task.details, !d.isEmpty {
-                Text(d).font(.footnote).foregroundStyle(.secondary).lineLimit(2)
+                Text(d).font(HV.text(13)).foregroundStyle(HV.muted).lineLimit(2)
             }
             if let u = task.update {
-                Text("\(u.by ?? "Update"): \(u.text)").font(.caption).foregroundStyle(.secondary).lineLimit(2)
-                    .padding(6).background(Color(.tertiarySystemFill), in: RoundedRectangle(cornerRadius: 6))
+                Text("\(u.by ?? "Update"): \(u.text)").font(HV.text(12)).foregroundStyle(HV.muted).lineLimit(2)
+                    .padding(.horizontal, 8).padding(.vertical, 6)
+                    .background(HV.surface, in: RoundedRectangle(cornerRadius: 8))
             }
             HStack(spacing: 6) {
-                Text(task.source).font(.caption2.weight(.medium)).padding(.horizontal, 6).padding(.vertical, 2).background(Color(.tertiarySystemFill), in: Capsule())
+                Text(task.source).font(HV.text(11, .medium)).foregroundStyle(HV.muted)
+                    .padding(.horizontal, 7).padding(.vertical, 2)
+                    .background(HV.surface, in: Capsule())
+                    .overlay(Capsule().stroke(HV.line, lineWidth: 1))
                 if let due = task.dueAt {
                     Text(task.overdue ? "Overdue · \(due.formatted(.dateTime.day().month()))" : "Due \(due.formatted(.dateTime.weekday(.abbreviated).day().month()))")
-                        .font(.caption).foregroundStyle(task.overdue ? Palette.bad : .secondary)
+                        .font(HV.text(12)).foregroundStyle(task.overdue ? HV.bad : HV.muted)
                 }
-                Text(meta([task.business, task.withPerson.map { "with \($0)" }])).font(.caption).foregroundStyle(.tertiary).lineLimit(1)
+                Text(meta([task.business, task.withPerson.map { "with \($0)" }])).font(HV.text(12)).foregroundStyle(HV.faint).lineLimit(1)
             }
         }
-        .padding(.vertical, 2)
     }
 }
