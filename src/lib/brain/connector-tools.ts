@@ -67,7 +67,7 @@ export const CONNECTOR_TOOLS: Anthropic.Beta.BetaToolUnion[] = [
     strict: true,
     input_schema: obj({
       channel: { type: "string", enum: ["slack", "email", "clickup_comment", "whatsapp_link"] },
-      to: { ...str, description: "Person or channel name, email address, ClickUp task id, or phone number with country code. For an email reply in a thread, the main person (everyone else on the chain is kept too)." },
+      to: { ...str, description: "Person or channel name, email address, ClickUp task id, or phone number with country code. For Slack, a person's name or email (several names joined by commas make one group DM). For an email reply in a thread, the main person (everyone else on the chain is kept too)." },
       body: str,
       thread_id: { ...nstr, description: "Haven thread id when replying to an email or Slack thread" },
       draft_id: { ...nstr, description: "Change an existing draft (its text and/or recipients) instead of making a new one; null for a new draft" },
@@ -259,8 +259,10 @@ export async function runConnectorTool(name: string, input: Input, ctx: { via: V
         if (!recipients.to.length) recipients = null;
       }
       if (channel === "slack") {
-        const { data: p } = await db.from("people").select("slack_user_id, name").ilike("name", `%${clean(target)}%`).not("slack_user_id", "is", null).limit(1).maybeSingle();
-        if (p?.slack_user_id) target = p.slack_user_id;
+        const { resolveSlackTarget } = await import("../slack/slack");
+        const r = await resolveSlackTarget(target);
+        if ("missing" in r) return `I couldn't find "${r.missing}" on Slack, so nothing was drafted. Check the name (or give their work email), or send it another way.`;
+        target = r.target;
         if (!accountId) accountId = (await db.from("connected_accounts").select("id").eq("provider", "slack").eq("status", "active").limit(1).maybeSingle()).data?.id ?? null;
       }
       const label = recipients ? recipientsLabel(recipients) : String(input.to);

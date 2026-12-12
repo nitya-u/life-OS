@@ -233,21 +233,62 @@ async function readableText(token: string, text: string) {
   return out.replace(/<(https?:[^|>]+)\|([^>]+)>/g, "$2 ($1)").replace(/<#[A-Z0-9]+\|([^>]+)>/g, "#$1");
 }
 
+/** Slack user ids (U…, or W… on Enterprise Grid). */
+export const isSlackUserId = (s: string) => /^[UW][A-Z0-9]{6,}$/.test(s);
+
+const dmCache = new Map<string, string>();
+
 /**
- * Posts as Nitya (user token), so it reads as her own message. Only called for a message
- * she approved. `target` is a channel id, or a Slack user id (a DM is opened first).
+ * The DM (or group DM, for several users) between Nitya and `users`. Uses conversations.open
+ * (needs the im:write / mpim:write user scopes). If the token was granted before those scopes
+ * were added, falls back to finding the existing 1:1 DM with conversations.list (im:read).
+ */
+async function openDm(token: string, users: string[]): Promise<string> {
+  const key = users.slice().sort().join(",");
+  const hit = dmCache.get(key);
+  if (hit) return hit;
+  try {
+    const r = await slackApi<{ channel: { id: string } }>("conversations.open", token, { users: key });
+    dmCache.set(key, r.channel.id);
+    return r.channel.id;
+  } catch (e) {
+    const msg = String((e as Error).message ?? e);
+    if (!msg.includes("missing_scope")) throw e;
+    if (users.length === 1) {
+      let cursor: string | undefined;
+      do {
+        const r = await slackApi<{ channels: { id: string; user?: string }[]; response_metadata?: { next_cursor?: string } }>("conversations.list", token, { types: "im", limit: 1000, exclude_archived: true, cursor });
+        const im = r.channels.find((c) => c.user === users[0]);
+        if (im) {
+          dmCache.set(key, im.id);
+          return im.id;
+        }
+        cursor = r.response_metadata?.next_cursor || undefined;
+      } while (cursor);
+    }
+    throw new Error(
+      users.length > 1
+        ? "Slack needs the mpim:write permission to start a group DM. Reconnect Slack in Haven Settings after updating the app."
+        : "There's no Slack DM with this person yet, and Slack needs the im:write permission to start one. Reconnect Slack in Haven Settings after updating the app.",
+    );
+  }
+}
+
+/**
+ * Posts as Nitya (user token), so it reads as his own message. Only called for a message
+ * he approved. `target` is a channel id, a Slack user id (a DM is opened first), or several
+ * user ids joined by commas (a group DM).
  */
 export async function postAsNitya(target: string, text: string, threadTs?: string): Promise<{ channel: string; ts: string }> {
   const acct = await slackAccount();
   if (!acct) throw new Error("Slack isn't connected");
   const token = await getSecret(acct.id, "user_token");
   if (!token) throw new Error("Slack was connected without posting permission; reconnect it");
-  let channel = target;
-  if (/^U[A-Z0-9]+$/.test(target)) {
-    const r = await slackApi<{ channel: { id: string } }>("conversations.open", token, { users: target });
-    channel = r.channel.id;
-  }
-  const r = await slackApi<{ channel: string; ts: string }>("chat.postMessage", token, { channel, text, thread_ts: threadTs });
+  let channel = target.trim();
+  const ids = channel.split(",").map((x) => x.trim()).filter(Boolean);
+  if (ids.length && ids.every(isSlackUserId)) channel = await openDm(token, ids);
+  else if (!/^[CDG][A-Z0-9]{6,}$/.test(channel)) throw new Error(`"${target}" isn't a Slack person or channel Martha knows. Ask her to redraft it to someone by name.`);
+  const r = await slackApi<{ channel: string; ts: string }>("chat.postMessage", token, { channel, text, thread_ts: threadTs, unfurl_links: false });
   return { channel: r.channel, ts: r.ts };
 }
 
@@ -303,4 +344,77 @@ export async function slackToNitya(text: string): Promise<boolean> {
   if (!dm) return false;
   await slackApi("chat.postMessage", dm.botToken, { channel: dm.channel, text: toMrkdwn(text), unfurl_links: false });
   return true;
+}
+
+// ---- Who a Slack draft goes to -----------------------------------------------------------
+
+let directory: { at: number; users: SlackUser[] } | null = null;
+async function slackDirectory(): Promise<SlackUser[]> {
+  if (directory && Date.now() - directory.at < 3600_000) return directory.users;
+  const acct = await slackAccount();
+  const token = acct ? await getSecret(acct.id, "bot_token") : null;
+  if (!token) return [];
+  const users: SlackUser[] = [];
+  let cursor: string | undefined;
+  do {
+    const r = await slackApi<{ members: SlackUser[]; response_metadata?: { next_cursor?: string } }>("users.list", token, { limit: 200, cursor });
+    users.push(...r.members.filter((u) => !u.deleted && !u.is_bot && u.id !== "USLACKBOT"));
+    cursor = r.response_metadata?.next_cursor || undefined;
+  } while (cursor);
+  directory = { at: Date.now(), users };
+  return users;
+}
+
+const norm = (s: string) => s.toLowerCase().normalize("NFKD").replace(/[^a-z0-9@._ -]/g, " ").replace(/\s+/g, " ").trim();
+
+/** One person, by Slack id, email, or name ("Aishwarya (Aishu)", "Rahela", "Sahil Singh"). */
+async function slackIdForOne(who: string): Promise<string | null> {
+  const raw = who.trim().replace(/^@/, "");
+  if (isSlackUserId(raw)) return raw;
+  const db = adminClient();
+  const q = norm(raw);
+  if (!q) return null;
+  if (q.includes("@")) {
+    const { data } = await db.from("people").select("slack_user_id").contains("emails", [q]).not("slack_user_id", "is", null).limit(1).maybeSingle();
+    if (data?.slack_user_id) return data.slack_user_id;
+    return (await slackDirectory().catch(() => [])).find((u) => u.profile.email?.toLowerCase() === q)?.id ?? null;
+  }
+  const { data: known } = await db.from("people").select("name, slack_user_id").not("slack_user_id", "is", null);
+  const people = (known ?? []).map((p) => ({ id: p.slack_user_id as string, names: [norm(p.name)] }));
+  const dir = (await slackDirectory().catch(() => [])).map((u) => ({ id: u.id, names: [u.profile.real_name, u.real_name, u.profile.display_name].filter(Boolean).map((n) => norm(n!)) }));
+  const pick = (pool: { id: string; names: string[] }[], test: (n: string) => boolean) => {
+    const ids = [...new Set(pool.filter((p) => p.names.some(test)).map((p) => p.id))];
+    return ids.length === 1 ? ids[0] : null;
+  };
+  const words = q.split(" ").filter((w) => w.length >= 3);
+  const wordIn = (w: string) => (n: string) => n.split(" ").includes(w);
+  for (const pool of [people, dir]) {
+    const hit =
+      pick(pool, (n) => n === q) ??
+      pick(pool, (n) => n.includes(q)) ??
+      words.map((w) => pick(pool, wordIn(w))).find(Boolean) ??
+      null;
+    if (hit) return hit;
+  }
+  return null;
+}
+
+/**
+ * Slack ids for a draft's "to": one person or several ("Rahela, Sahil" / "Rahela and Sahil"
+ * becomes a group DM). Channel ids pass through. Null names whoever couldn't be found.
+ */
+export async function resolveSlackTarget(to: string): Promise<{ target: string } | { missing: string }> {
+  const t = to.trim();
+  if (/^[CDG][A-Z0-9]{6,}$/.test(t)) return { target: t };
+  const parts = t.split(/\s*(?:,|&|\band\b|\+)\s*/i).map((p) => p.trim()).filter(Boolean);
+  const ids: string[] = [];
+  // Try the whole thing as one name first ("Rahela Narmawala" shouldn't split).
+  const whole = parts.length > 1 ? await slackIdForOne(t) : null;
+  if (whole) return { target: whole };
+  for (const p of parts) {
+    const id = await slackIdForOne(p);
+    if (!id) return { missing: p };
+    if (!ids.includes(id)) ids.push(id);
+  }
+  return ids.length ? { target: ids.join(",") } : { missing: t };
 }
