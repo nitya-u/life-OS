@@ -7,10 +7,12 @@ import { settleThreadByHand } from "@/lib/life/replies";
 import { pushTaskNow } from "@/lib/clickup/sync";
 import { markFixedPaid, undoFixedPaid } from "@/lib/money/book";
 import { answerPartnerRequest } from "@/lib/life/partner";
+import { sendOutbound } from "@/lib/outbound/send";
+import { sendRefresh } from "@/lib/app/apns";
 import { istInstant, ymdIST } from "@/lib/life/format";
 
 type Body = {
-  kind: "task" | "reply" | "suggestion" | "water" | "bill" | "request";
+  kind: "task" | "reply" | "suggestion" | "water" | "bill" | "request" | "draft";
   id: string;
   action: string;
   personId?: string;
@@ -102,11 +104,18 @@ export async function POST(req: Request) {
       // One of Aishu's requests: "accepted" (on it), "done" or "declined", with an optional reply.
       if (!["accepted", "done", "declined"].includes(b.action)) return NextResponse.json({ error: "unknown action" }, { status: 400 });
       await answerPartnerRequest(db, b.id, b.action as "accepted" | "done" | "declined", b.response?.trim().slice(0, 1000) || null);
+    } else if (b.kind === "draft") {
+      // "Approve and send" on a draft notification: his own tap, same as Send in Haven.
+      if (b.action === "send") note = (await sendOutbound(b.id)).detail;
+      else if (b.action === "discard") await db.from("outbound_messages").update({ status: "discarded" }).eq("id", b.id).neq("status", "sent");
+      else return NextResponse.json({ error: "unknown action" }, { status: 400 });
     } else return NextResponse.json({ error: "bad request" }, { status: 400 });
   } catch (e) {
     console.error("app act", b.kind, b.action, e);
     return NextResponse.json({ error: String((e as Error).message ?? e).slice(0, 200) }, { status: 500 });
   }
   revalidatePath("/", "layout");
+  // Widgets on his other devices (iPad, Mac) catch up straight away.
+  after(() => sendRefresh().then(() => undefined).catch(() => undefined));
   return NextResponse.json({ ok: true, note });
 }

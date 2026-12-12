@@ -59,6 +59,7 @@ export async function waterNudge(now = new Date()) {
     body,
     url: training ? "/health/train" : "/health?water=250",
     tag: "water",
+    category: "water",
     actions: [
       { action: "water-250", title: "Drank a glass" },
       { action: "water-500", title: "Drank 500 ml" },

@@ -12,6 +12,15 @@ struct HavenWidgetsBundle: WidgetBundle {
         MarthaWidget()
         WeekWidget()
         TasksWidget()
+        #if canImport(ActivityKit) && !targetEnvironment(macCatalyst)
         CallActivityWidget()
+        MeetingActivityWidget()
+        TrainingActivityWidget()
+        #endif
+        #if !targetEnvironment(macCatalyst)
+        WaterControl()
+        CallControl()
+        AskControl()
+        #endif
     }
 }

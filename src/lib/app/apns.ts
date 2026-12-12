@@ -31,7 +31,11 @@ function jwt(c: NonNullable<ReturnType<typeof config>>) {
   return cached.jwt;
 }
 
-type Msg = { title: string; body: string; url?: string; tag?: string; actions?: { action: string; title: string }[] };
+/**
+ * `category` picks the buttons the app shows on a long-press (Push.swift registers them): task, team, bill, draft, water.
+ * `data` carries the ids those buttons act on. `urgent` breaks through Focus (Time Sensitive).
+ */
+export type Msg = { title: string; body: string; url?: string; tag?: string; actions?: { action: string; title: string }[]; category?: string; data?: Record<string, string>; urgent?: boolean };
 
 function post(host: string, token: string, payload: string, headers: Record<string, string>): Promise<{ status: number; reason?: string }> {
   return new Promise((resolve) => {
@@ -68,8 +72,15 @@ export async function sendApns(msg: Msg): Promise<{ sent: number; failed: number
   if (!devices?.length) return { sent: 0, failed: 0 };
   const payload = JSON.stringify({
     // A category gives the notification its buttons in the app (water: "Drank a glass" / "500 ml").
-    aps: { alert: { title: msg.title, body: msg.body }, sound: "default", "thread-id": msg.tag ?? "martha", ...(msg.actions?.length && msg.tag ? { category: msg.tag } : {}) },
+    aps: {
+      alert: { title: msg.title, body: msg.body },
+      sound: "default",
+      "thread-id": msg.tag ?? "martha",
+      ...(msg.category ? { category: msg.category } : msg.actions?.length && msg.tag ? { category: msg.tag } : {}),
+      ...(msg.urgent ? { "interruption-level": "time-sensitive" } : {}),
+    },
     url: msg.url ?? "/",
+    ...(msg.data ?? {}),
   });
   let sent = 0;
   let failed = 0;
@@ -88,4 +99,29 @@ export async function sendApns(msg: Msg): Promise<{ sent: number; failed: number
     }),
   );
   return { sent, failed, error };
+}
+
+/**
+ * A silent push: the app wakes for a few seconds and refreshes its widgets and cached tabs (12 Dec).
+ * Apple throttles these, so call it only when something on the home screen actually changed.
+ */
+export async function sendRefresh(): Promise<{ sent: number }> {
+  const c = config();
+  if (!c) return { sent: 0 };
+  const { data: devices } = await adminClient().from("widget_devices").select("id, apns_token, apns_sandbox").is("revoked_at", null).not("apns_token", "is", null);
+  let sent = 0;
+  await Promise.all(
+    (devices ?? []).map(async (d) => {
+      const host = d.apns_sandbox ? "api.sandbox.push.apple.com" : "api.push.apple.com";
+      const r = await post(host, d.apns_token!, JSON.stringify({ aps: { "content-available": 1 }, refresh: 1 }), {
+        authorization: `bearer ${jwt(c)}`,
+        "apns-topic": c.topic,
+        "apns-push-type": "background",
+        "apns-priority": "5",
+        "apns-collapse-id": "refresh",
+      });
+      if (r.status === 200) sent++;
+    }),
+  );
+  return { sent };
 }

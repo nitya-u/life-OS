@@ -124,7 +124,7 @@ struct DashboardView: View {
     @ViewBuilder private func dayCard(_ f: DashboardFeed) -> some View {
         let now = Date()
         let items = f.timeline.filter { $0.end > now.addingTimeInterval(-30 * 60) }
-        Card(icon: "calendar", title: "Today", trailing: "\(f.timeline.count) on the calendar", tap: { app.page = .init(path: "/calendar") }) {
+        Card(icon: "calendar", title: "Today", trailing: "\(f.timeline.count) on the calendar", tap: { app.showCalendar = true }) {
             if items.isEmpty {
                 Text(f.timeline.isEmpty ? "Nothing on the calendar." : "Nothing more today.").foregroundStyle(.secondary)
             }

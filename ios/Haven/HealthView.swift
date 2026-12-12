@@ -147,7 +147,7 @@ struct HealthView: View {
         let t = f.training
         Section("Training") {
             if t.active {
-                Button { app.page = .init(path: "/health/train") } label: { Label("Back to your workout", systemImage: "timer") }
+                Button { app.showTraining = true } label: { Label("Back to your workout", systemImage: "timer") }
                     .font(.headline)
             }
             if let s = t.today, !s.isEmpty {
@@ -169,7 +169,7 @@ struct HealthView: View {
                 }
             }
             if !t.active {
-                Button { app.page = .init(path: "/health/train") } label: { Label("Start a workout", systemImage: "dumbbell") }
+                Button { app.showTraining = true } label: { Label("Start a workout", systemImage: "dumbbell") }
             }
         }
     }

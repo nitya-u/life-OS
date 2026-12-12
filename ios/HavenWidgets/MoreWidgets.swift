@@ -351,7 +351,7 @@ struct TasksWidget: Widget {
         }
         .configurationDisplayName("My tasks")
         .description("Your top open tasks. Tap the circle to mark one done without opening Haven.")
-        .supportedFamilies([.systemMedium, .systemLarge])
+        .supportedFamilies([.systemSmall, .systemMedium, .systemLarge, .accessoryRectangular, .accessoryInline, .accessoryCircular])
     }
 }
 
@@ -360,8 +360,41 @@ struct TasksView: View {
     let entry: HavenEntry
 
     var body: some View {
-        let tasks = Array((entry.snapshot?.tasks ?? []).prefix(family == .systemLarge ? 6 : 3))
-        VStack(alignment: .leading, spacing: 8) {
+        switch family {
+        case .accessoryInline, .accessoryCircular, .accessoryRectangular: lockScreen
+        default: list
+        }
+    }
+
+    /// Lock screen and StandBy: how many, and the top one.
+    @ViewBuilder private var lockScreen: some View {
+        let tasks = entry.snapshot?.tasks ?? []
+        switch family {
+        case .accessoryInline:
+            Text(tasks.isEmpty ? "No open tasks" : "\(tasks.count) tasks · \(tasks[0].title)")
+                .widgetURL(HavenLink.open("/tasks"))
+        case .accessoryCircular:
+            ZStack {
+                AccessoryWidgetBackground()
+                VStack(spacing: 0) {
+                    Text("\(tasks.count)").font(.title2.weight(.semibold))
+                    Image(systemName: "checklist").font(.caption2)
+                }
+            }
+            .widgetURL(HavenLink.open("/tasks"))
+        default:
+            VStack(alignment: .leading, spacing: 2) {
+                Label("\(tasks.count) open", systemImage: "checklist").font(.caption.weight(.semibold))
+                ForEach(tasks.prefix(2)) { t in Text(t.title).font(.caption).lineLimit(1) }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .widgetURL(HavenLink.open("/tasks"))
+        }
+    }
+
+    private var list: some View {
+        let tasks = Array((entry.snapshot?.tasks ?? []).prefix(family == .systemLarge ? 6 : family == .systemSmall ? 2 : 3))
+        return VStack(alignment: .leading, spacing: 8) {
             WidgetHeader(title: "My tasks", stale: entry.state == .stale)
             if entry.state == .notPaired {
                 Text("Open Haven to pair this iPhone.").font(.caption).foregroundStyle(.secondary)

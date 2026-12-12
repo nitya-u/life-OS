@@ -280,7 +280,7 @@ export async function pullLatestComment(clickupTaskId: string): Promise<void> {
   await db.from("tasks").update({ last_update_text: latest.comment_text.trim().slice(0, 2000), last_update_by: latest.user.username, last_update_at: at }).eq("id", task.id);
   if (task.owner === "delegate") {
     const { notifyNitya } = await import("../notify");
-    await notifyNitya({ title: `${latest.user.username} on "${task.title}"`, body: latest.comment_text.trim().slice(0, 300), url: "/tasks?tab=team", tag: `task-${task.id}` }).catch(() => undefined);
+    await notifyNitya({ title: `${latest.user.username} on "${task.title}"`, body: latest.comment_text.trim().slice(0, 300), url: "/tasks?tab=team", tag: `task-${task.id}`, category: "team", data: { task_id: task.id } }).catch(() => undefined);
   }
 }
 

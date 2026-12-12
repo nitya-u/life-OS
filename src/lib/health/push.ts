@@ -26,7 +26,7 @@ async function vapid(): Promise<{ publicKey: string; privateKey: string }> {
 
 export const vapidPublicKey = async () => (await vapid()).publicKey;
 
-export type PushMessage = { title: string; body: string; url?: string; tag?: string; actions?: { action: string; title: string }[] };
+export type PushMessage = { title: string; body: string; url?: string; tag?: string; actions?: { action: string; title: string }[]; category?: string; data?: Record<string, string>; urgent?: boolean };
 
 /**
  * The Topic header lets a newer push replace an undelivered older one. Apple's service rejects

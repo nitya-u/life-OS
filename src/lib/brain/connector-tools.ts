@@ -279,6 +279,11 @@ export async function runConnectorTool(name: string, input: Input, ctx: { via: V
         .select("id")
         .single();
       if (error) throw error;
+      // Written in the background (not while he's chatting or on a call): offer it on his phone with an Approve button.
+      if (ctx.via !== "chat" && ctx.via !== "voice") {
+        const { draftReadyPush } = await import("../app/nudges");
+        await draftReadyPush(data.id, label, String(input.body));
+      }
       return `Drafted, not sent (draft_id ${data.id}). It goes to: ${label}. Nitya can approve in Haven: ${env.appBaseUrl()}/?approve=${data.id}, or say "send it" after you read it back (including who it goes to).`;
     }
     case "health_today": {

@@ -10,6 +10,7 @@ import { waterNudge } from "@/lib/health/nudges";
 import { writeHealthReview } from "@/lib/health/review";
 import { sendDailySpend } from "@/lib/spend/report";
 import { weeklyMoneyNudge } from "@/lib/money/weekly";
+import { morningActionPushes } from "@/lib/app/nudges";
 
 export const maxDuration = 300;
 
@@ -38,6 +39,8 @@ async function handle(req: Request) {
         const body = [brief.headline, `Focus: ${brief.focus}`, brief.protect.length ? `Protect: ${brief.protect.join(", ")}` : "", brief.note ?? ""].filter(Boolean).join("\n");
         out.briefSent = await notifyNitya({ title: "Good morning", body, url: "/", tag: "brief" }).catch(() => null);
       }
+      // Bills due and today's top tasks, each with its own buttons (iPhone app).
+      out.actionPushes = await morningActionPushes().catch((e) => ({ error: String((e as Error).message ?? e) }));
     }
     if (job === "health") out.water = await waterNudge();
     if (job === "spend") out.spend = await sendDailySpend();

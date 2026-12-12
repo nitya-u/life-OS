@@ -17,40 +17,55 @@ struct MainTabs: View {
     @EnvironmentObject var model: AppModel
 
     var body: some View {
-        // On the iPhone Duo, iOS keeps a strip down the right edge (clock, Wi-Fi) and puts an app's
-        // side buttons in it, as the Claude app does (Nitya, 10 Dec). When that strip is there, our
-        // buttons float inside it and the page keeps its full width. Otherwise they get a rail of their own.
-        GeometryReader { geo in
-            let strip = geo.safeAreaInsets.trailing
-            tabs
-                .safeAreaInset(edge: .trailing, spacing: 0) {
-                    if strip < 40 { TabBar(floating: false) }
+        shell
+            .sheet(item: $model.martha) { seed in
+                MarthaView(seed: seed)
+                    .presentationDetents(Device.isPhone ? [.medium, .large] : [.large])
+                    .presentationDragIndicator(.visible)
+            }
+            .sheet(item: $model.page) { page in
+                NavigationStack {
+                    WebTab(path: page.path, reload: page.id)
+                        .toolbar {
+                            ToolbarItem(placement: .topBarTrailing) { Button("Done") { model.page = nil } }
+                        }
+                        .navigationBarTitleDisplayMode(.inline)
                 }
-                .overlay(alignment: .trailing) {
-                    if strip >= 40 {
-                        TabBar(floating: true)
-                            .frame(width: strip)
-                            .offset(x: strip)
+            }
+            .sheet(isPresented: $model.showTraining) { TrainingView() }
+            .sheet(isPresented: $model.showCalendar) { CalendarDayView() }
+    }
+
+    @ViewBuilder private var shell: some View {
+        switch Device.kind {
+        case .mac:
+            // Mac (12 Dec): a sidebar like a normal Mac app, Martha and Call in the toolbar, ⌘1-5 between sections.
+            MacShell()
+        case .pad:
+            // iPad (Nitya, 12 Dec): a normal bottom tab bar, not the Duo's side rail.
+            tabs.safeAreaInset(edge: .bottom, spacing: 0) { TabBar(style: .bottom) }
+        case .phone:
+            // On the iPhone Duo, iOS keeps a strip down the right edge (clock, Wi-Fi) and puts an app's
+            // side buttons in it, as the Claude app does (Nitya, 10 Dec). When that strip is there, our
+            // buttons float inside it and the page keeps its full width. Otherwise they get a rail of their own.
+            GeometryReader { geo in
+                let strip = geo.safeAreaInsets.trailing
+                tabs
+                    .safeAreaInset(edge: .trailing, spacing: 0) {
+                        if strip < 40 { TabBar(style: .rail) }
                     }
-                }
-        }
-        .sheet(item: $model.martha) { seed in
-            MarthaView(seed: seed)
-                .presentationDetents([.medium, .large])
-                .presentationDragIndicator(.visible)
-        }
-        .sheet(item: $model.page) { page in
-            NavigationStack {
-                WebTab(path: page.path, reload: page.id)
-                    .toolbar {
-                        ToolbarItem(placement: .topBarTrailing) { Button("Done") { model.page = nil } }
+                    .overlay(alignment: .trailing) {
+                        if strip >= 40 {
+                            TabBar(style: .floating)
+                                .frame(width: strip)
+                                .offset(x: strip)
+                        }
                     }
-                    .navigationBarTitleDisplayMode(.inline)
             }
         }
     }
 
-    private var tabs: some View {
+    var tabs: some View {
         TabView(selection: $model.tab) {
             DashboardView()
                 .toolbar(.hidden, for: .tabBar)
@@ -71,26 +86,122 @@ struct MainTabs: View {
     }
 }
 
-/// Six equal buttons down the right edge, then a green Call button. `floating`: icon-only capsule inside the Duo's side strip,
-/// like the Claude app. Otherwise a labelled rail beside the page.
-private struct TabBar: View {
+enum Device {
+    enum Kind { case phone, pad, mac }
+    static var kind: Kind {
+        #if targetEnvironment(macCatalyst)
+        return .mac
+        #else
+        switch UIDevice.current.userInterfaceIdiom {
+        case .pad: return .pad
+        case .mac: return .mac
+        default: return .phone
+        }
+        #endif
+    }
+    static var isPhone: Bool { kind == .phone }
+}
+
+/// The app's sections, in rail order.
+enum AppSection: CaseIterable, Identifiable {
+    case dashboard, work, health, money, life
+    var id: Self { self }
+    var tab: AppTab {
+        switch self {
+        case .dashboard: return .dashboard
+        case .work: return .work
+        case .health: return .health
+        case .money: return .money
+        case .life: return .life
+        }
+    }
+    var title: String {
+        switch self {
+        case .dashboard: return "Dashboard"
+        case .work: return "Work"
+        case .health: return "Health"
+        case .money: return "Money"
+        case .life: return "Life"
+        }
+    }
+    var icon: String {
+        switch self {
+        case .dashboard: return "square.grid.2x2"
+        case .work: return "checklist"
+        case .health: return "heart"
+        case .money: return "indianrupeesign.circle"
+        case .life: return "house"
+        }
+    }
+    @ViewBuilder var view: some View {
+        switch self {
+        case .dashboard: DashboardView()
+        case .work: WorkView()
+        case .health: HealthView()
+        case .money: MoneyView()
+        case .life: LifeView()
+        }
+    }
+}
+
+/// Mac: sidebar + detail, Martha and Call in the toolbar, keyboard shortcuts for everything.
+private struct MacShell: View {
     @EnvironmentObject var model: AppModel
-    let floating: Bool
 
     var body: some View {
-        let stack = VStack(spacing: floating ? 4 : 6) {
-            item(.dashboard, "Dashboard") { Image(systemName: "square.grid.2x2") }
-            item(.work, "Work") { Image(systemName: "checklist") }
-            item(.health, "Health") { Image(systemName: "heart") }
-            item(nil, "Martha") {
-                Image("TabLogo").renderingMode(.template).resizable().scaledToFit().frame(width: 20, height: 20)
+        NavigationSplitView {
+            List(selection: Binding(get: { AppSection.allCases.first { $0.tab == model.tab } }, set: { if let s = $0 { model.tab = s.tab } })) {
+                ForEach(Array(AppSection.allCases.enumerated()), id: \.element) { i, s in
+                    Label(s.title, systemImage: s.icon)
+                        .tag(s)
+                        .keyboardShortcut(KeyEquivalent(Character("\(i + 1)")), modifiers: .command)
+                }
             }
-            item(.money, "Money") { Image(systemName: "indianrupeesign.circle") }
-            item(.life, "Life") { Image(systemName: "house") }
-            callItem
+            .navigationTitle("Haven")
+            .navigationSplitViewColumnWidth(min: 180, ideal: 210)
+            .safeAreaInset(edge: .bottom) {
+                VStack(spacing: 8) {
+                    Button { model.openMartha() } label: { Label("Ask Martha", systemImage: "sparkles").frame(maxWidth: .infinity) }
+                        .buttonStyle(.bordered)
+                        .keyboardShortcut("k", modifiers: .command)
+                    Button { model.callMartha() } label: { Label("Call Martha", systemImage: "phone.fill").frame(maxWidth: .infinity) }
+                        .buttonStyle(.borderedProminent)
+                        .tint(.green)
+                        .keyboardShortcut("c", modifiers: [.command, .shift])
+                }
+                .padding(12)
+            }
+        } detail: {
+            (AppSection.allCases.first { $0.tab == model.tab } ?? AppSection.dashboard).view
         }
-        if floating {
-            stack
+    }
+}
+
+/// The tab buttons plus Martha and a green Call button.
+/// `floating`: icon-only capsule inside the Duo's side strip, like the Claude app. `rail`: a labelled rail beside the page.
+/// `bottom`: a normal bottom tab bar (iPad).
+private struct TabBar: View {
+    enum Style { case floating, rail, bottom }
+    @EnvironmentObject var model: AppModel
+    let style: Style
+    private var floating: Bool { style == .floating }
+
+    @ViewBuilder private var items: some View {
+        item(.dashboard, "Dashboard") { Image(systemName: "square.grid.2x2") }
+        item(.work, "Work") { Image(systemName: "checklist") }
+        item(.health, "Health") { Image(systemName: "heart") }
+        item(nil, "Martha") {
+            Image("TabLogo").renderingMode(.template).resizable().scaledToFit().frame(width: 20, height: 20)
+        }
+        item(.money, "Money") { Image(systemName: "indianrupeesign.circle") }
+        item(.life, "Life") { Image(systemName: "house") }
+        callItem
+    }
+
+    var body: some View {
+        switch style {
+        case .floating:
+            VStack(spacing: 4) { items }
                 .padding(.vertical, 6)
                 .padding(.horizontal, 4)
                 .background(.regularMaterial, in: Capsule())
@@ -98,12 +209,20 @@ private struct TabBar: View {
                 .shadow(color: .black.opacity(0.25), radius: 8, y: 2)
                 .padding(.bottom, 12)
                 .frame(maxHeight: .infinity, alignment: .bottom) // Nitya (12 Dec): sit low, clear of the clock and Wi-Fi at the top
-        } else {
-            VStack { Spacer(minLength: 0); stack; Spacer(minLength: 0) }
+        case .rail:
+            VStack { Spacer(minLength: 0); VStack(spacing: 6) { items }; Spacer(minLength: 0) }
                 .frame(width: 76)
                 .padding(.vertical, 8)
                 .background(.bar)
                 .overlay(alignment: .leading) { Divider() }
+        case .bottom:
+            HStack(spacing: 0) { items }
+                .frame(maxWidth: 720)
+                .frame(maxWidth: .infinity)
+                .padding(.top, 6)
+                .padding(.bottom, 2)
+                .background(.bar)
+                .overlay(alignment: .top) { Divider() }
         }
     }
 
@@ -119,18 +238,18 @@ private struct TabBar: View {
                         .background(Color.green, in: Circle())
                 } else {
                     VStack(spacing: 3) {
-                        Image(systemName: "phone.fill").font(.system(size: 18, weight: .semibold)).foregroundStyle(.white)
-                            .frame(width: 36, height: 36).background(Color.green, in: Circle())
+                        Image(systemName: "phone.fill").font(.system(size: style == .bottom ? 14 : 18, weight: .semibold)).foregroundStyle(.white)
+                            .frame(width: style == .bottom ? 28 : 36, height: style == .bottom ? 28 : 36).background(Color.green, in: Circle())
                         Text("Call").font(.system(size: 10)).foregroundStyle(Color.secondary)
                     }
-                    .frame(maxWidth: 68)
-                    .padding(.vertical, 6)
+                    .frame(maxWidth: style == .bottom ? .infinity : 68)
+                    .padding(.vertical, style == .bottom ? 2 : 6)
                 }
             }
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .padding(.top, floating ? 4 : 2)
+        .padding(.top, style == .rail ? 2 : style == .floating ? 4 : 0)
         .accessibilityLabel("Call Martha")
     }
 
@@ -139,7 +258,6 @@ private struct TabBar: View {
         let on = tab != nil && model.tab == tab
         return Button {
             guard let tab else { model.openMartha(); return }
-            if on, tab == .dashboard { model.webPaths[tab] = nil; model.webReload[tab] = UUID() } // tap again: back to the top page
             model.tab = tab
         } label: {
             Group {
@@ -153,9 +271,9 @@ private struct TabBar: View {
                         icon().font(.system(size: 20, weight: on ? .semibold : .regular)).frame(height: 22)
                         Text(title).font(.system(size: 10, weight: on ? .semibold : .regular)).lineLimit(1).minimumScaleFactor(0.8)
                     }
-                    .frame(maxWidth: 68)
-                    .padding(.vertical, 8)
-                    .background(on ? Color.accentColor.opacity(0.12) : .clear, in: RoundedRectangle(cornerRadius: 12))
+                    .frame(maxWidth: style == .bottom ? .infinity : 68)
+                    .padding(.vertical, style == .bottom ? 4 : 8)
+                    .background(on && style == .rail ? Color.accentColor.opacity(0.12) : .clear, in: RoundedRectangle(cornerRadius: 12))
                 }
             }
             .foregroundStyle(on ? (floating ? Color.primary : Color.accentColor) : Color.secondary)
