@@ -14,14 +14,14 @@ struct LifeView: View {
 
     var body: some View {
         HvScreen(title: "Life", refresh: { await model.load() }) { width in
-            if width >= 760 {
-                HStack(alignment: .top, spacing: 14) {
-                    VStack(spacing: 14) {
+            if width >= HV.z(760) {
+                HStack(alignment: .top, spacing: HV.z(14)) {
+                    VStack(spacing: HV.z(14)) {
                         journalBox
                         if let f = model.feed { journal(f); notes(f) }
                     }
                     .frame(maxWidth: .infinity)
-                    VStack(spacing: 14) {
+                    VStack(spacing: HV.z(14)) {
                         if let f = model.feed { requests(f); shared(f); records(f) }
                     }
                     .frame(maxWidth: .infinity)
@@ -38,7 +38,7 @@ struct LifeView: View {
             }
             if model.feed == nil {
                 if model.loading {
-                    ProgressView().frame(maxWidth: .infinity).padding(.top, 60)
+                    ProgressView().frame(maxWidth: .infinity).padding(.top, HV.z(60))
                 } else if model.failed {
                     Text("Couldn't load Life. Pull down to try again.").font(HV.text(14)).foregroundStyle(HV.muted)
                 }
@@ -56,26 +56,26 @@ struct LifeView: View {
     // MARK: Journal dump
 
     private var journalBox: some View {
-        VStack(alignment: .leading, spacing: 10) {
+        VStack(alignment: .leading, spacing: HV.z(10)) {
             HvLabel("What's on your mind?")
             ZStack(alignment: .topLeading) {
                 if dump.isEmpty {
                     Text(dictation.listening ? "Listening…" : "Write or talk as long as you like. Martha files each part where it belongs and keeps the rest in your journal.")
                         .font(HV.text(15))
                         .foregroundStyle(HV.faint)
-                        .padding(.top, 8)
-                        .padding(.leading, 5)
+                        .padding(.top, HV.z(8))
+                        .padding(.leading, HV.z(5))
                 }
                 TextEditor(text: $dump)
                     .font(HV.text(15))
                     .foregroundStyle(HV.ink)
                     .focused($writing)
-                    .frame(minHeight: 120)
+                    .frame(minHeight: HV.z(120))
                     .scrollContentBackground(.hidden)
             }
-            .padding(6)
-            .background(HV.surface, in: RoundedRectangle(cornerRadius: 10))
-            HStack(spacing: 8) {
+            .padding(HV.z(6))
+            .background(HV.surface, in: RoundedRectangle(cornerRadius: HV.z(10)))
+            HStack(spacing: HV.z(8)) {
                 HvPill(dictation.listening ? "Stop" : "Talk", icon: dictation.listening ? "stop.circle.fill" : "mic.fill", tint: dictation.listening ? HV.bad : nil) {
                     if dictation.listening { dictation.stop() } else { writing = false; Task { await dictation.start() } }
                 }
@@ -99,9 +99,9 @@ struct LifeView: View {
 
     @ViewBuilder private func requests(_ f: LifeFeed) -> some View {
         let who = f.partner ?? "Aishu"
-        VStack(alignment: .leading, spacing: 12) {
-            HStack(spacing: 6) {
-                Image(systemName: "heart.fill").font(.system(size: 11)).foregroundStyle(Lane.color("family"))
+        VStack(alignment: .leading, spacing: HV.z(12)) {
+            HStack(spacing: HV.z(6)) {
+                Image(systemName: "heart.fill").font(.system(size: HV.z(11))).foregroundStyle(Lane.color("family"))
                 Text("From \(who)").font(HV.text(13, .medium)).foregroundStyle(HV.ink)
                 if !f.requests.isEmpty { Text("\(f.requests.count)").font(HV.text(12)).foregroundStyle(HV.muted) }
                 Spacer()
@@ -110,11 +110,11 @@ struct LifeView: View {
                 Text("Nothing waiting. When \(who) asks Martha for something, it lands here.").font(HV.text(13)).foregroundStyle(HV.muted)
             }
             ForEach(f.requests) { r in
-                VStack(alignment: .leading, spacing: 8) {
+                VStack(alignment: .leading, spacing: HV.z(8)) {
                     Text(r.body).font(HV.text(14)).foregroundStyle(HV.ink)
                     Text([r.kind, r.due.map { "by \(day($0))" }, r.status == "accepted" ? "on your list" : nil].compactMap { $0 }.joined(separator: " · "))
                         .font(HV.text(12)).foregroundStyle(HV.faint)
-                    HStack(spacing: 8) {
+                    HStack(spacing: HV.z(8)) {
                         if r.status == "new" {
                             HvPill("On it", filled: true) { model.run("On your list.") { try await AppAPI.answer(request: r.id, "accepted") } }
                             HvPill("Can't", tint: HV.muted) { model.run("Told her you can't.") { try await AppAPI.answer(request: r.id, "declined") } }
@@ -124,9 +124,9 @@ struct LifeView: View {
                         HvPill("Reply…") { replying = r }
                     }
                 }
-                .padding(12)
+                .padding(HV.z(12))
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .background(HV.surface, in: RoundedRectangle(cornerRadius: 10))
+                .background(HV.surface, in: RoundedRectangle(cornerRadius: HV.z(10)))
             }
             HvPill("Message \(who) through Martha", icon: "heart.text.square") {
                 app.openMartha(.init(prompt: "Send Aishu a note: ", send: false))
@@ -136,9 +136,9 @@ struct LifeView: View {
     }
 
     private func shared(_ f: LifeFeed) -> some View {
-        VStack(alignment: .leading, spacing: 10) {
+        VStack(alignment: .leading, spacing: HV.z(10)) {
             HvLabel("Shared spending this month")
-            HStack(spacing: 10) {
+            HStack(spacing: HV.z(10)) {
                 pill("You", f.shared.you, HV.strain)
                 pill(f.partner ?? "Aishu", f.shared.partner, Lane.color("family"))
                 pill("Joint", f.shared.joint, HV.goal)
@@ -148,27 +148,27 @@ struct LifeView: View {
     }
 
     private func pill(_ title: String, _ v: Double, _ color: Color) -> some View {
-        VStack(alignment: .leading, spacing: 3) {
-            HStack(spacing: 5) {
-                Dot(color: color, size: 7)
+        VStack(alignment: .leading, spacing: HV.z(3)) {
+            HStack(spacing: HV.z(5)) {
+                Dot(color: color, size: HV.z(7))
                 Text(title).font(HV.text(12)).foregroundStyle(HV.muted).lineLimit(1)
             }
             Text(Money.inr(v, short: true)).font(HV.big(18)).foregroundStyle(HV.ink)
         }
-        .padding(10)
+        .padding(HV.z(10))
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(HV.surface, in: RoundedRectangle(cornerRadius: 10))
+        .background(HV.surface, in: RoundedRectangle(cornerRadius: HV.z(10)))
     }
 
     private func records(_ f: LifeFeed) -> some View {
-        VStack(alignment: .leading, spacing: 10) {
+        VStack(alignment: .leading, spacing: HV.z(10)) {
             HvLabel("Home records and renewals")
             if f.records.isEmpty {
                 Text("Insurance, car, leases, appliances: tell Martha and she keeps where each is and when it renews.").font(HV.text(13)).foregroundStyle(HV.muted)
             }
             ForEach(f.records) { r in
                 HStack(alignment: .firstTextBaseline) {
-                    VStack(alignment: .leading, spacing: 2) {
+                    VStack(alignment: .leading, spacing: HV.z(2)) {
                         Text(r.title).font(HV.text(14)).foregroundStyle(HV.ink).lineLimit(1)
                         Text([r.provider, r.keptIn.map { "kept in \($0)" }].compactMap { $0 }.joined(separator: " · ")).font(HV.text(12)).foregroundStyle(HV.faint).lineLimit(1)
                     }
@@ -184,7 +184,7 @@ struct LifeView: View {
     }
 
     private func journal(_ f: LifeFeed) -> some View {
-        VStack(alignment: .leading, spacing: 12) {
+        VStack(alignment: .leading, spacing: HV.z(12)) {
             HStack {
                 HvLabel("Journal this week")
                 Spacer()
@@ -197,12 +197,12 @@ struct LifeView: View {
                 Text("No entries this week. Write or talk above.").font(HV.text(13)).foregroundStyle(HV.muted)
             }
             ForEach(f.journal) { e in
-                VStack(alignment: .leading, spacing: 4) {
+                VStack(alignment: .leading, spacing: HV.z(4)) {
                     Text("\(Fmt.when(e.at))\(e.mood.map { " " + mood($0) } ?? "")").font(HV.text(12)).foregroundStyle(HV.faint)
                     Text(e.body).font(HV.text(14)).foregroundStyle(HV.ink)
                 }
-                .padding(.leading, 10)
-                .overlay(alignment: .leading) { Rectangle().fill(HV.sleep.opacity(0.6)).frame(width: 2) }
+                .padding(.leading, HV.z(10))
+                .overlay(alignment: .leading) { Rectangle().fill(HV.sleep.opacity(0.6)).frame(width: HV.z(2)) }
             }
         }
         .hvCard()
@@ -210,10 +210,10 @@ struct LifeView: View {
 
     @ViewBuilder private func notes(_ f: LifeFeed) -> some View {
         if !f.notes.isEmpty {
-            VStack(alignment: .leading, spacing: 10) {
+            VStack(alignment: .leading, spacing: HV.z(10)) {
                 HvLabel("Quick notes")
                 ForEach(f.notes) { n in
-                    VStack(alignment: .leading, spacing: 2) {
+                    VStack(alignment: .leading, spacing: HV.z(2)) {
                         Text(n.body).font(HV.text(14)).foregroundStyle(HV.ink)
                         Text([n.business, Fmt.when(n.at)].compactMap { $0 }.joined(separator: " · ")).font(HV.text(12)).foregroundStyle(HV.faint)
                     }

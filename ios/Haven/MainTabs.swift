@@ -149,6 +149,15 @@ enum AppSection: CaseIterable, Identifiable {
 /// Mac: sidebar + detail, Martha and Call in the toolbar, keyboard shortcuts for everything.
 private struct MacShell: View {
     @EnvironmentObject var model: AppModel
+    /// ⌘+ / ⌘- on top of the automatic size (Nitya, 12 Dec).
+    @AppStorage("hv.zoom") private var zoom: Double = 1
+
+    /// Haven's web layout is drawn for a ~1280 px wide page; a wider Mac window draws everything bigger
+    /// instead of leaving a narrow column in the middle. Rounded to 0.05 so resizing doesn't redraw constantly.
+    private func scale(for width: CGFloat) -> CGFloat {
+        let auto = min(1.5, max(1, width / 1280))
+        return ((auto * zoom) * 20).rounded() / 20
+    }
 
     var body: some View {
         NavigationSplitView {
@@ -176,9 +185,25 @@ private struct MacShell: View {
                 .padding(12)
             }
         } detail: {
-            (AppSection.allCases.first { $0.tab == model.tab } ?? AppSection.dashboard).view
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .background(HV.bg.ignoresSafeArea())
+            GeometryReader { g in
+                let s = scale(for: g.size.width)
+                let _ = HV.setScale(s)
+                (AppSection.allCases.first { $0.tab == model.tab } ?? AppSection.dashboard).view
+                    .id(s) // redraw at the new size
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+            }
+            .background(HV.bg.ignoresSafeArea())
+            .background {
+                // Zoom like a browser: ⌘+, ⌘-, ⌘0.
+                Group {
+                    Button("Bigger") { zoom = min(1.8, zoom + 0.1) }.keyboardShortcut("+", modifiers: .command)
+                    Button("Bigger") { zoom = min(1.8, zoom + 0.1) }.keyboardShortcut("=", modifiers: .command)
+                    Button("Smaller") { zoom = max(0.7, zoom - 0.1) }.keyboardShortcut("-", modifiers: .command)
+                    Button("Actual size") { zoom = 1 }.keyboardShortcut("0", modifiers: .command)
+                }
+                .opacity(0)
+                .allowsHitTesting(false)
+            }
         }
     }
 }

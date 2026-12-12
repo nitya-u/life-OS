@@ -25,7 +25,7 @@ export type AppDashboard = {
   suggestions: { count: number; first: string | null };
   food: { kcal: number; kcalTarget: number; protein: number; proteinTarget: number };
   water: { ml: number; targetMl: number; glassMl: number };
-  timeline: { id: string; title: string; start: string; end: string; lane: string; kind: string; sub: string | null }[];
+  timeline: { id: string; title: string; start: string; end: string; lane: string; kind: string; sub: string | null; movable: boolean }[];
   focus: { today: FocusTask[]; week: number; long: number; weekTop: FocusTask[]; longTop: FocusTask[] };
   replies: { count: number; top: { id: string; title: string; who: string | null }[] };
   team: { count: number; top: { id: string; title: string; who: string | null; update: string | null }[] };
@@ -124,7 +124,7 @@ export async function buildDashboard(): Promise<AppDashboard> {
     water: { ml: waterMl, targetMl: profile.water_ml, glassMl: 250 },
     timeline: cal
       .filter((c) => !c.all_day && c.kind !== "task")
-      .map((c) => ({ id: c.id, title: c.title, start: c.starts_at, end: c.ends_at, lane: c.lane, kind: c.kind, sub: c.sub })),
+      .map((c) => ({ id: c.id, title: c.title, start: c.starts_at, end: c.ends_at, lane: c.lane, kind: c.kind, sub: c.sub, movable: c.movable })),
     focus: {
       today: focus.today.slice(0, 8).map((t) => ({ id: t.id, title: t.title, business: t.business?.name ?? null, why: t.h.why })),
       week: focus.week.length,

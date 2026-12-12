@@ -72,10 +72,17 @@ enum HV {
     static let sleep = Color(light: 0x7468E0, dark: 0x9D93FF)
     static let goal = Color(light: 0xC98A1B, dark: 0xE0AB52)
 
-    /// Web sizes in points (CSS px), the same on iPhone, iPad and Mac.
-    static func text(_ size: CGFloat, _ weight: Font.Weight = .regular) -> Font { .system(size: size, weight: weight) }
+    /// How much bigger than web px everything is drawn. 1 on iPhone and iPad; on the Mac it grows with
+    /// the window (Nitya, 12 Dec: too small on the 16" MacBook Pro) and with ⌘+ / ⌘-. Set by MacShell.
+    nonisolated(unsafe) static var scale: CGFloat = 1
+    /// A web size (px) at the current scale.
+    static func z(_ v: CGFloat) -> CGFloat { v * scale }
+    static func setScale(_ s: CGFloat) { scale = s }
+
+    /// Web sizes in points (CSS px), the same on iPhone, iPad and Mac (times `scale`).
+    static func text(_ size: CGFloat, _ weight: Font.Weight = .regular) -> Font { .system(size: z(size), weight: weight) }
     /// The web's `.big` figures: semibold, tight, tabular.
-    static func big(_ size: CGFloat) -> Font { .system(size: size, weight: .semibold).monospacedDigit() }
+    static func big(_ size: CGFloat) -> Font { .system(size: z(size), weight: .semibold).monospacedDigit() }
 
     static func recoveryBand(_ v: Double?) -> (word: String, color: Color) {
         guard let v else { return ("Not scored", faint) }

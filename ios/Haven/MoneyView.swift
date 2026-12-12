@@ -10,10 +10,10 @@ struct MoneyView: View {
         HvScreen(title: "Money", refresh: { await model.load() }) { width in
             HvAskBox(placeholder: "Tell Martha what you spent or received", lead: "Log this money item (expense or income; pick the category and which account; ask only if it's unclear):")
             if let f = model.feed {
-                if width >= 760 {
-                    HStack(alignment: .top, spacing: 14) {
-                        VStack(spacing: 14) { hero(f); bills(f) }.frame(maxWidth: .infinity)
-                        VStack(spacing: 14) { categories(f); recent(f); goals(f); askCard }.frame(maxWidth: .infinity)
+                if width >= HV.z(760) {
+                    HStack(alignment: .top, spacing: HV.z(14)) {
+                        VStack(spacing: HV.z(14)) { hero(f); bills(f) }.frame(maxWidth: .infinity)
+                        VStack(spacing: HV.z(14)) { categories(f); recent(f); goals(f); askCard }.frame(maxWidth: .infinity)
                     }
                 } else {
                     hero(f)
@@ -24,7 +24,7 @@ struct MoneyView: View {
                     askCard
                 }
             } else if model.loading {
-                ProgressView().frame(maxWidth: .infinity).padding(.top, 80)
+                ProgressView().frame(maxWidth: .infinity).padding(.top, HV.z(80))
             } else if model.failed {
                 Text("Couldn't load Money. Pull down to try again.").font(HV.text(14)).foregroundStyle(HV.muted)
             }
@@ -38,25 +38,25 @@ struct MoneyView: View {
 
     private func hero(_ f: MoneyFeed) -> some View {
         let total = max(1, f.received, f.fixedPaid + f.variable)
-        return VStack(alignment: .leading, spacing: 14) {
+        return VStack(alignment: .leading, spacing: HV.z(14)) {
             HvLabel(monthTitle(f.month))
-            VStack(alignment: .leading, spacing: 2) {
+            VStack(alignment: .leading, spacing: HV.z(2)) {
                 Text("Left this month").font(HV.text(13)).foregroundStyle(HV.muted)
                 Text(Money.inr(f.left)).font(HV.big(34)).foregroundStyle(f.left < 0 ? HV.bad : HV.ink)
             }
             // Where the month's money is: fixed paid, other spending, what's left.
             GeometryReader { g in
-                HStack(spacing: 2) {
+                HStack(spacing: HV.z(2)) {
                     seg(f.fixedPaid / total, HV.goal, g.size.width)
                     seg(f.variable / total, HV.strain, g.size.width)
                     seg(max(0, f.left) / total, HV.good, g.size.width)
-                    Spacer(minLength: 0)
+                    Spacer(minLength: HV.z(0))
                 }
             }
-            .frame(height: 8)
+            .frame(height: HV.z(8))
             .background(HV.line, in: Capsule())
             .clipShape(Capsule())
-            LazyVGrid(columns: [GridItem(.flexible(), spacing: 10), GridItem(.flexible(), spacing: 10)], alignment: .leading, spacing: 10) {
+            LazyVGrid(columns: [GridItem(.flexible(), spacing: HV.z(10)), GridItem(.flexible(), spacing: HV.z(10))], alignment: .leading, spacing: HV.z(10)) {
                 stat("Received", f.received, dot: nil)
                 stat("Fixed paid", f.fixedPaid, dot: HV.goal, sub: "\(f.paidCount) of \(f.dueCount) · \(Money.inr(f.fixedLeft, short: true)) to go")
                 stat("Other spending", f.variable, dot: HV.strain)
@@ -76,32 +76,32 @@ struct MoneyView: View {
     }
 
     private func stat(_ title: String, _ v: Double, dot: Color?, sub: String? = nil) -> some View {
-        VStack(alignment: .leading, spacing: 3) {
-            HStack(spacing: 5) {
-                if let dot { Dot(color: dot, size: 7) }
+        VStack(alignment: .leading, spacing: HV.z(3)) {
+            HStack(spacing: HV.z(5)) {
+                if let dot { Dot(color: dot, size: HV.z(7)) }
                 Text(title).font(HV.text(12)).foregroundStyle(HV.muted)
             }
             Text(Money.inr(v, short: true)).font(HV.big(18)).foregroundStyle(HV.ink)
             if let sub { Text(sub).font(HV.text(11)).foregroundStyle(HV.faint).lineLimit(1) }
         }
-        .padding(10)
+        .padding(HV.z(10))
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(HV.surface, in: RoundedRectangle(cornerRadius: 10))
+        .background(HV.surface, in: RoundedRectangle(cornerRadius: HV.z(10)))
     }
 
     // MARK: Fixed costs
 
     @ViewBuilder private func bills(_ f: MoneyFeed) -> some View {
         if !f.bills.isEmpty {
-            VStack(alignment: .leading, spacing: 10) {
+            VStack(alignment: .leading, spacing: HV.z(10)) {
                 HStack {
                     HvLabel("Fixed costs")
                     Spacer()
                     Text("\(f.paidCount) of \(f.dueCount) paid").font(HV.text(12)).foregroundStyle(HV.muted)
                 }
-                HvBar(fraction: Double(f.paidCount) / Double(max(1, f.dueCount)), color: HV.good, height: 4)
+                HvBar(fraction: Double(f.paidCount) / Double(max(1, f.dueCount)), color: HV.good, height: HV.z(4))
                 ForEach(f.bills) { b in
-                    HStack(spacing: 12) {
+                    HStack(spacing: HV.z(12)) {
                         Button {
                             if let pid = b.paidId {
                                 model.run("Marked unpaid.") { try await AppAPI.bill(unpay: pid) }
@@ -110,19 +110,19 @@ struct MoneyView: View {
                             }
                         } label: {
                             Image(systemName: b.paidId != nil ? "checkmark.circle.fill" : "circle")
-                                .font(.system(size: 21))
+                                .font(.system(size: HV.z(21)))
                                 .foregroundStyle(b.paidId != nil ? HV.good : (b.overdue ? HV.bad : HV.faint))
                         }
                         .buttonStyle(.plain)
                         .accessibilityLabel(b.paidId != nil ? "Paid. Tap to undo" : "Mark paid")
-                        VStack(alignment: .leading, spacing: 2) {
+                        VStack(alignment: .leading, spacing: HV.z(2)) {
                             Text(b.name).font(HV.text(14)).foregroundStyle(b.paidId != nil ? HV.muted : HV.ink).strikethrough(b.paidId != nil, color: HV.muted)
                             Text(billLine(b)).font(HV.text(12)).foregroundStyle(b.overdue && b.paidId == nil ? HV.bad : HV.faint)
                         }
                         Spacer()
                         Text(Money.inr(b.amount)).font(HV.text(13).monospacedDigit()).foregroundStyle(HV.muted)
                     }
-                    .padding(.vertical, 2)
+                    .padding(.vertical, HV.z(2))
                 }
             }
             .hvCard()
@@ -138,7 +138,7 @@ struct MoneyView: View {
     @ViewBuilder private func categories(_ f: MoneyFeed) -> some View {
         if !f.categories.isEmpty {
             let top = f.categories.map(\.amount).max() ?? 1
-            VStack(alignment: .leading, spacing: 12) {
+            VStack(alignment: .leading, spacing: HV.z(12)) {
                 HvLabel("Where it went")
                 ForEach(f.categories, id: \.self) { c in
                     HvMeter(title: c.name, value: Money.inr(c.amount), fraction: c.amount / max(1, top), color: HV.strain)
@@ -150,11 +150,11 @@ struct MoneyView: View {
 
     @ViewBuilder private func recent(_ f: MoneyFeed) -> some View {
         if !f.recent.isEmpty {
-            VStack(alignment: .leading, spacing: 10) {
+            VStack(alignment: .leading, spacing: HV.z(10)) {
                 HvLabel("Recent spending")
                 ForEach(f.recent) { e in
                     HStack(alignment: .firstTextBaseline) {
-                        VStack(alignment: .leading, spacing: 2) {
+                        VStack(alignment: .leading, spacing: HV.z(2)) {
                             Text(e.text).font(HV.text(14)).foregroundStyle(HV.ink).lineLimit(1)
                             Text([Fmt.when(e.at), who(e.who)].compactMap { $0 }.joined(separator: " · ")).font(HV.text(12)).foregroundStyle(HV.faint)
                         }
@@ -169,7 +169,7 @@ struct MoneyView: View {
 
     @ViewBuilder private func goals(_ f: MoneyFeed) -> some View {
         if !f.goals.isEmpty {
-            VStack(alignment: .leading, spacing: 12) {
+            VStack(alignment: .leading, spacing: HV.z(12)) {
                 HvLabel("Goals")
                 ForEach(f.goals, id: \.self) { g in
                     HvMeter(title: g.name, value: "\(Money.inr(g.saved, short: true)) / \(Money.inr(g.target, short: true))", fraction: g.saved / max(1, g.target), color: HV.goal)
@@ -180,7 +180,7 @@ struct MoneyView: View {
     }
 
     private var askCard: some View {
-        HStack(spacing: 8) {
+        HStack(spacing: HV.z(8)) {
             HvPill("How are we doing?", icon: "sparkles", filled: true) {
                 app.openMartha(.init(prompt: "How are we doing with money this month? Anything I should change?", send: true))
             }

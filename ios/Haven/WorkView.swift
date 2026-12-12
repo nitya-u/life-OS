@@ -16,7 +16,7 @@ struct WorkView: View {
     var body: some View {
         GeometryReader { g in
             Group {
-                if g.size.width >= 900 { board(width: g.size.width) } else { phone }
+                if g.size.width >= HV.z(900) { board(width: g.size.width) } else { phone }
             }
         }
         .hvPage()
@@ -53,7 +53,7 @@ struct WorkView: View {
                 case .team: team(feed)
                 }
             } else if work.loading {
-                ProgressView().frame(maxWidth: .infinity).padding(.top, 60).hvPlainRow()
+                ProgressView().frame(maxWidth: .infinity).padding(.top, HV.z(60)).hvPlainRow()
             } else {
                 empty("Couldn't load your work. Pull down to try again.")
             }
@@ -114,9 +114,9 @@ struct WorkView: View {
     }
 
     private func sortCard(_ t: WorkTask) -> some View {
-        VStack(alignment: .leading, spacing: 10) {
+        VStack(alignment: .leading, spacing: HV.z(10)) {
             TaskRow(task: t).contentShape(Rectangle()).onTapGesture { opened = t }
-            HStack(spacing: 8) {
+            HStack(spacing: HV.z(8)) {
                 HvPill("Mine", filled: true) { work.act(.init(kind: "task", id: t.id, action: "accept"), done: "On your plate.") }
                 HvPill("Hand off") { handing = t }
                 HvPill("Not mine", tint: HV.muted) { work.act(.init(kind: "task", id: t.id, action: "clear", clear: "not_mine"), done: "Cleared. Martha will learn from it.") }
@@ -132,18 +132,18 @@ struct WorkView: View {
     }
 
     private func replyCard(_ r: ReplyItem) -> some View {
-        VStack(alignment: .leading, spacing: 6) {
+        VStack(alignment: .leading, spacing: HV.z(6)) {
             Text(r.subject).font(HV.text(15, .semibold)).foregroundStyle(HV.ink)
             if let s = r.summary { Text(s).font(HV.text(13)).foregroundStyle(HV.muted).lineLimit(3) }
             Text(meta([r.source == "Slack" ? "Slack" : r.account, r.business, r.at.map { ago($0) }])).font(HV.text(12)).foregroundStyle(HV.faint)
-            HStack(spacing: 8) {
+            HStack(spacing: HV.z(8)) {
                 HvPill("Draft", icon: "sparkles", filled: true) {
                     app.openMartha(.init(prompt: "Draft a reply to the thread \"\(r.subject)\" (thread id \(r.id)) from the account it arrived on.", send: true))
                 }
                 HvPill("Already replied") { work.act(.init(kind: "reply", id: r.id, action: "replied")) }
                 HvPill("No reply", tint: HV.muted) { work.act(.init(kind: "reply", id: r.id, action: "no_reply")) }
             }
-            .padding(.top, 4)
+            .padding(.top, HV.z(4))
         }
     }
 
@@ -160,23 +160,23 @@ struct WorkView: View {
     }
 
     private func suggestionCard(_ s: HandoffSuggestion) -> some View {
-        VStack(alignment: .leading, spacing: 6) {
+        VStack(alignment: .leading, spacing: HV.z(6)) {
             Text(s.title).font(HV.text(15, .semibold)).foregroundStyle(HV.ink)
             Text(s.reason).font(HV.text(13)).foregroundStyle(HV.muted).lineLimit(3)
-            HStack(spacing: 8) {
+            HStack(spacing: HV.z(8)) {
                 HvPill("Hand to \(s.person.split(separator: " ").first.map(String.init) ?? s.person)", filled: true) {
                     work.act(.init(kind: "suggestion", id: s.id, action: "accept"), done: "Handed off.")
                 }
                 HvPill("Skip", tint: HV.muted) { work.act(.init(kind: "suggestion", id: s.id, action: "dismiss")) }
             }
-            .padding(.top, 4)
+            .padding(.top, HV.z(4))
         }
     }
 
     private func teamCard(_ t: WorkTask) -> some View {
-        VStack(alignment: .leading, spacing: 10) {
+        VStack(alignment: .leading, spacing: HV.z(10)) {
             TaskRow(task: t).contentShape(Rectangle()).onTapGesture { opened = t }
-            HStack(spacing: 8) {
+            HStack(spacing: HV.z(8)) {
                 HvPill("Chase", filled: true) {
                     app.openMartha(.init(prompt: "Draft a short chaser to \(t.withPerson ?? "whoever has it") about \"\(t.title)\". Show me before sending.", send: true, taskId: t.id, taskTitle: t.title))
                 }
@@ -190,10 +190,10 @@ struct WorkView: View {
 
     private func board(width: CGFloat) -> some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 16) {
+            VStack(alignment: .leading, spacing: HV.z(16)) {
                 header
                 if let f = work.feed {
-                    HStack(alignment: .top, spacing: 16) {
+                    HStack(alignment: .top, spacing: HV.z(16)) {
                         column("Today", count: f.today.count, icon: "sun.max") {
                             let rows = showAll ? f.today + f.later : f.today
                             if rows.isEmpty { quiet(f.plateCount == 0 ? "Nothing on your plate. Enjoy it." : "Nothing marked for today.") }
@@ -203,12 +203,12 @@ struct WorkView: View {
                                     .buttonStyle(.plain).font(HV.text(13)).foregroundStyle(HV.accent)
                             }
                         }
-                        VStack(alignment: .leading, spacing: 16) {
+                        VStack(alignment: .leading, spacing: HV.z(16)) {
                             column("To sort", count: f.sort.count, icon: "tray") {
                                 if f.sort.isEmpty { quiet("Nothing new to sort.") }
                                 ForEach(f.sort) { t in sortCard(t).hvCard() }
                             }
-                            if width < 1250 {
+                            if width < HV.z(1250) {
                                 column("Replies owed", count: f.replies.count, icon: "arrowshape.turn.up.left") {
                                     if f.replies.isEmpty { quiet("No one is waiting on a reply.") }
                                     ForEach(f.replies) { r in replyCard(r).hvCard() }
@@ -220,7 +220,7 @@ struct WorkView: View {
                                 ForEach(f.team) { t in teamCard(t).hvCard() }
                             }
                         }
-                        if width >= 1250 {
+                        if width >= HV.z(1250) {
                             column("Replies owed", count: f.replies.count, icon: "arrowshape.turn.up.left") {
                                 if f.replies.isEmpty { quiet("No one is waiting on a reply.") }
                                 ForEach(f.replies) { r in replyCard(r).hvCard() }
@@ -228,22 +228,22 @@ struct WorkView: View {
                         }
                     }
                 } else if work.loading {
-                    ProgressView().frame(maxWidth: .infinity).padding(.top, 80)
+                    ProgressView().frame(maxWidth: .infinity).padding(.top, HV.z(80))
                 } else {
                     quiet("Couldn't load your work. Pull down to try again.")
                 }
             }
-            .padding(.horizontal, 28).padding(.top, 12).padding(.bottom, 28)
-            .frame(maxWidth: 1500)
+            .padding(.horizontal, HV.z(28)).padding(.top, HV.z(12)).padding(.bottom, HV.z(28))
+            .frame(maxWidth: HV.z(1500))
             .frame(maxWidth: .infinity)
         }
         .refreshable { await work.load() }
     }
 
     private func column<C: View>(_ title: String, count: Int, icon: String, @ViewBuilder _ content: () -> C) -> some View {
-        VStack(alignment: .leading, spacing: 10) {
-            HStack(spacing: 6) {
-                Image(systemName: icon).font(.system(size: 12)).foregroundStyle(HV.muted)
+        VStack(alignment: .leading, spacing: HV.z(10)) {
+            HStack(spacing: HV.z(6)) {
+                Image(systemName: icon).font(.system(size: HV.z(12))).foregroundStyle(HV.muted)
                 Text(title).font(HV.text(14, .semibold)).foregroundStyle(HV.ink)
                 if count > 0 { Text("\(count)").font(HV.text(12)).foregroundStyle(HV.muted) }
             }
@@ -253,9 +253,9 @@ struct WorkView: View {
     }
 
     private func todayCard(_ t: WorkTask, dim: Bool) -> some View {
-        VStack(alignment: .leading, spacing: 10) {
+        VStack(alignment: .leading, spacing: HV.z(10)) {
             TaskRow(task: t, dim: dim).contentShape(Rectangle()).onTapGesture { opened = t }
-            HStack(spacing: 8) {
+            HStack(spacing: HV.z(8)) {
                 HvPill("Done", icon: "checkmark", tint: HV.good) { work.act(.init(kind: "task", id: t.id, action: "done"), done: "Closed.") }
                 HvPill("Tomorrow", icon: "moon") { work.act(.init(kind: "task", id: t.id, action: "tomorrow"), done: "Moved to tomorrow.") }
                 HvPill("Hand off") { handing = t }
@@ -275,7 +275,7 @@ struct WorkView: View {
     // MARK: Bits
 
     private func empty(_ text: String) -> some View {
-        Text(text).font(HV.text(14)).foregroundStyle(HV.muted).frame(maxWidth: .infinity).padding(.vertical, 24).hvPlainRow()
+        Text(text).font(HV.text(14)).foregroundStyle(HV.muted).frame(maxWidth: .infinity).padding(.vertical, HV.z(24)).hvPlainRow()
     }
 
     private func hint(_ text: String) -> some View {
@@ -288,17 +288,17 @@ struct WorkView: View {
         if let t = work.toast {
             Text(t)
                 .font(.footnote)
-                .padding(.horizontal, 14)
-                .padding(.vertical, 10)
+                .padding(.horizontal, HV.z(14))
+                .padding(.vertical, HV.z(10))
                 .background(.regularMaterial, in: Capsule())
-                .padding(.bottom, 12)
+                .padding(.bottom, HV.z(12))
                 .transition(.move(edge: .bottom).combined(with: .opacity))
         } else if work.offline {
             Label("Offline, showing your last list", systemImage: "wifi.slash")
                 .font(.caption)
-                .padding(8)
+                .padding(HV.z(8))
                 .background(.regularMaterial, in: Capsule())
-                .padding(.bottom, 12)
+                .padding(.bottom, HV.z(12))
         }
     }
 }
@@ -316,21 +316,21 @@ struct TaskRow: View {
     var dim = false
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 5) {
+        VStack(alignment: .leading, spacing: HV.z(5)) {
             Text(task.title).font(HV.text(15, .semibold)).foregroundStyle(dim ? HV.muted : HV.ink)
             if let d = task.details, !d.isEmpty {
                 Text(d).font(HV.text(13)).foregroundStyle(HV.muted).lineLimit(2)
             }
             if let u = task.update {
                 Text("\(u.by ?? "Update"): \(u.text)").font(HV.text(12)).foregroundStyle(HV.muted).lineLimit(2)
-                    .padding(.horizontal, 8).padding(.vertical, 6)
-                    .background(HV.surface, in: RoundedRectangle(cornerRadius: 8))
+                    .padding(.horizontal, HV.z(8)).padding(.vertical, HV.z(6))
+                    .background(HV.surface, in: RoundedRectangle(cornerRadius: HV.z(8)))
             }
-            HStack(spacing: 6) {
+            HStack(spacing: HV.z(6)) {
                 Text(task.source).font(HV.text(11, .medium)).foregroundStyle(HV.muted)
-                    .padding(.horizontal, 7).padding(.vertical, 2)
+                    .padding(.horizontal, HV.z(7)).padding(.vertical, HV.z(2))
                     .background(HV.surface, in: Capsule())
-                    .overlay(Capsule().stroke(HV.line, lineWidth: 1))
+                    .overlay(Capsule().stroke(HV.line, lineWidth: HV.z(1)))
                 if let due = task.dueAt {
                     Text(task.overdue ? "Overdue · \(due.formatted(.dateTime.day().month()))" : "Due \(due.formatted(.dateTime.weekday(.abbreviated).day().month()))")
                         .font(HV.text(12)).foregroundStyle(task.overdue ? HV.bad : HV.muted)
