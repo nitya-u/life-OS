@@ -7,7 +7,7 @@ import { dayBounds, dayStats, getProfile, trainingCounts, weightSeries } from ".
 /** The native Health tab: today at a glance. Logging is a message to Martha; only water is a tap. */
 export type AppHealth = {
   day: string;
-  vitals: { recovery: number | null; sleepHours: number | null; sleepPerf: number | null; strain: number | null; hrv: number | null; restingHr: number | null; scored: boolean; day: string | null } ;
+  vitals: { recovery: number | null; sleepHours: number | null; sleepPerf: number | null; strain: number | null; hrv: number | null; restingHr: number | null; steps: number | null; scored: boolean; day: string | null };
   water: { ml: number; targetMl: number; glassMl: number; glasses: number; goalGlasses: number };
   food: { kcal: number; kcalTarget: number; protein: number; proteinTarget: number; meals: { id: string; at: string; text: string; kcal: number | null }[] };
   training: { today: string | null; gym: number; gymGoal: number; sport: number; sportGoal: number; active: boolean; recent: { day: string; kind: string; minutes: number | null }[] };
@@ -39,6 +39,8 @@ export async function buildHealth(): Promise<AppHealth> {
     d.from("training_sessions").select("id").eq("status", "active").maybeSingle(),
     d.from("water_log").select("ml").gte("drank_at", istInstant(today, "00:00")),
   ]);
+  // Steps come from Apple Health via the iPhone app (null until it has synced).
+  const { data: stepRow } = await d.from("health_daily").select("steps").eq("day", today).maybeSingle();
 
   const v = vitals.find((x) => x.day === today) ?? null;
   const scored = v?.recovery_pct != null;
@@ -59,6 +61,7 @@ export async function buildHealth(): Promise<AppHealth> {
       strain: r1(n(v?.day_strain)),
       hrv: n(v?.hrv_ms),
       restingHr: n(v?.resting_hr),
+      steps: n((stepRow as { steps?: number | null } | null)?.steps),
       scored,
       day: v?.day ?? null,
     },

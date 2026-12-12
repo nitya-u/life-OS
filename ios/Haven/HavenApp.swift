@@ -43,9 +43,10 @@ final class AppModel: ObservableObject {
             if now && !was { CallLive.start() }
         }
     }
-    /// Bumped to send a web tab to a new path (e.g. a notification pointing into Health).
-    @Published var webReload: [AppTab: UUID] = [:]
-    @Published var webPaths: [AppTab: String] = [:]
+    /// Native screens that open over the tabs: training mode and the calendar day view.
+    @Published var showTraining = false
+    @Published var showCalendar = false
+    @Published var showCall = false
 
     struct PageSheet: Identifiable { var path: String; var id = UUID() }
     @Published var pairError: String?
@@ -86,13 +87,32 @@ final class AppModel: ObservableObject {
     /// A live voice call with Martha, over whatever page you're on (side rail, home-screen shortcut, haven://call).
     func callMartha() {
         guard paired else { return }
+        // iPhone and iPad: a native call through CallKit (12 Dec). Mac: the in-app web call.
+        if MarthaCall.available {
+            let covered = martha != nil || page != nil || showTraining || showCalendar
+            martha = nil
+            page = nil
+            showTraining = false
+            showCalendar = false
+            MarthaCall.shared.start()
+            DispatchQueue.main.asyncAfter(deadline: .now() + (covered ? 0.45 : 0)) { self.showCall = true }
+            return
+        }
         if page?.path.hasPrefix("/talk") == true { martha = nil; return } // already on a call: just show it
         open(path: "/talk?start=1")
     }
 
     func openMartha(_ seed: MarthaSeed = MarthaSeed()) {
+        // Only one sheet at a time: close a page, training or the calendar first, then open Martha.
+        let covered = page != nil || showTraining || showCalendar
         page = nil
-        martha = seed
+        showTraining = false
+        showCalendar = false
+        if covered {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.45) { self.martha = seed }
+        } else {
+            martha = seed
+        }
     }
 
     /// Widget taps, notification taps and links: the right tab for the page, or a sheet for anything else.
@@ -108,6 +128,17 @@ final class AppModel: ObservableObject {
         if p == "/" {
             page = nil
             tab = .dashboard
+            return
+        }
+        // Native since 12 Dec: training mode and the calendar.
+        if p == "/health/train" || p == "/calendar" || (p == "/tasks" && path.contains("cal=")) {
+            page = nil
+            showTraining = false
+            showCalendar = false
+            let training = p == "/health/train"
+            DispatchQueue.main.asyncAfter(deadline: .now() + (hadMartha ? 0.45 : 0.05)) {
+                if training { self.showTraining = true } else { self.showCalendar = true }
+            }
             return
         }
         // Health, Money and Life are native tabs now; their sub-pages (training mode, the audit) open as a sheet.
@@ -126,11 +157,6 @@ final class AppModel: ObservableObject {
         } else {
             page = PageSheet(path: path)
         }
-    }
-
-    private func webPath(_ t: AppTab, _ path: String) {
-        webPaths[t] = path
-        webReload[t] = UUID()
     }
 
     func pair(with raw: String) {

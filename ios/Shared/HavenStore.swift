@@ -93,6 +93,16 @@ enum HavenAPI {
         return r
     }
 
+    /// Same, with a query string (appendingPathComponent would escape a "?" in the path).
+    static func request(_ path: String, query: [String: String], method: String = "GET") throws -> URLRequest {
+        var r = try request(path, method: method)
+        if let url = r.url, var c = URLComponents(url: url, resolvingAgainstBaseURL: false) {
+            c.queryItems = query.map { URLQueryItem(name: $0.key, value: $0.value) }
+            r.url = c.url
+        }
+        return r
+    }
+
     static func check(_ response: URLResponse) throws {
         guard let http = response as? HTTPURLResponse else { throw HavenAPIError.badResponse }
         if http.statusCode == 401 { throw HavenAPIError.unauthorized }

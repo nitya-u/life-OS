@@ -46,7 +46,12 @@ struct HealthView: View {
             .navigationTitle("Health")
             .overlay(alignment: .bottom) { Toast(text: model.toast).animation(.spring, value: model.toast) }
         }
-        .task { await model.load() }
+        .task {
+            await model.load()
+            // Steps and smart-scale weight from Apple Health, then show them.
+            await HealthSync.sync()
+            await model.load()
+        }
         .onReceive(NotificationCenter.default.publisher(for: UIApplication.willEnterForegroundNotification)) { _ in Task { await model.load() } }
     }
 
@@ -66,6 +71,9 @@ struct HealthView: View {
                 Text("Whoop hasn't scored today yet.").font(.caption).foregroundStyle(.secondary)
             } else if let hrv = f.vitals.hrv {
                 Text("HRV \(Int(hrv)) ms\(f.vitals.restingHr.map { " · resting HR \(Int($0))" } ?? "")").font(.caption).foregroundStyle(.secondary)
+            }
+            if let steps = f.vitals.steps {
+                Label("\(Int(steps).formatted()) steps today", systemImage: "figure.walk").font(.caption).foregroundStyle(.secondary)
             }
         }
     }
@@ -147,7 +155,7 @@ struct HealthView: View {
         let t = f.training
         Section("Training") {
             if t.active {
-                Button { app.page = .init(path: "/health/train") } label: { Label("Back to your workout", systemImage: "timer") }
+                Button { app.showTraining = true } label: { Label("Back to your workout", systemImage: "timer") }
                     .font(.headline)
             }
             if let s = t.today, !s.isEmpty {
@@ -169,7 +177,7 @@ struct HealthView: View {
                 }
             }
             if !t.active {
-                Button { app.page = .init(path: "/health/train") } label: { Label("Start a workout", systemImage: "dumbbell") }
+                Button { app.showTraining = true } label: { Label("Start a workout", systemImage: "dumbbell") }
             }
         }
     }

@@ -13,7 +13,7 @@ struct HealthFeed: Codable {
     var goal: String?
     var review: String?
 
-    struct Vitals: Codable { var recovery: Double?; var sleepHours: Double?; var sleepPerf: Double?; var strain: Double?; var hrv: Double?; var restingHr: Double?; var scored: Bool; var day: String? }
+    struct Vitals: Codable { var recovery: Double?; var sleepHours: Double?; var sleepPerf: Double?; var strain: Double?; var hrv: Double?; var restingHr: Double?; var steps: Double?; var scored: Bool; var day: String? }
     struct Water: Codable { var ml: Int; var targetMl: Int; var glassMl: Int; var glasses: Int; var goalGlasses: Int }
     struct Food: Codable { var kcal: Int; var kcalTarget: Int; var protein: Int; var proteinTarget: Int; var meals: [Meal] }
     struct Meal: Codable, Identifiable { var id: String; var at: Date; var text: String; var kcal: Double? }
@@ -66,6 +66,7 @@ extension AppAPI {
     /// A glass of water, or take back today's last one.
     static func water(add ml: Int?) async throws {
         try await act(Act(kind: "water", id: "-", action: ml == nil ? "undo" : "add", ml: ml))
+        if let ml { HealthSync.saveWater(ml: ml) }
     }
 
     /// Tick a fixed cost as paid (full amount, today, its usual account), or untick a payment.

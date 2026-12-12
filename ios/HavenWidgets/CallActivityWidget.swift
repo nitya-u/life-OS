@@ -1,3 +1,4 @@
+#if canImport(ActivityKit) && !targetEnvironment(macCatalyst)
 import ActivityKit
 import SwiftUI
 import WidgetKit
@@ -45,3 +46,4 @@ struct CallActivityWidget: Widget {
         }
     }
 }
+#endif

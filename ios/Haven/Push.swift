@@ -40,16 +40,8 @@ enum Push {
 final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCenterDelegate {
     func application(_ application: UIApplication, didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]? = nil) -> Bool {
         UNUserNotificationCenter.current().delegate = self
-        // Buttons on water reminders (the server sends category "water").
-        let water = UNNotificationCategory(
-            identifier: "water",
-            actions: [
-                UNNotificationAction(identifier: "water-250", title: "Drank a glass", options: []),
-                UNNotificationAction(identifier: "water-500", title: "Drank 500 ml", options: []),
-            ],
-            intentIdentifiers: []
-        )
-        UNUserNotificationCenter.current().setNotificationCategories([water])
+        PushActions.register()
+        Refresh.register()
         return true
     }
 
@@ -74,15 +66,17 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
         [.banner, .sound, .list]
     }
 
-    // Tapping one opens the page it's about; a water button logs the water without opening Haven.
+    // Tapping one opens the page it's about; a button (Done, Paid, a glass...) acts without opening Haven.
     func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse) async {
-        let action = response.actionIdentifier
-        if action.hasPrefix("water-"), let ml = Int(action.dropFirst(6)) {
-            try? await AppAPI.logWater(ml: ml)
-            return
-        }
-        let path = response.notification.request.content.userInfo["url"] as? String ?? "/"
+        let info = response.notification.request.content.userInfo
+        if await PushActions.handle(response.actionIdentifier, info: info) { return }
+        let path = info["url"] as? String ?? "/"
         await MainActor.run { AppModel.shared.open(path: path.hasPrefix("/") ? path : "/") }
+    }
+
+    // A silent push from Haven ("something changed"): refresh widgets and the cached tabs.
+    func application(_ application: UIApplication, didReceiveRemoteNotification userInfo: [AnyHashable: Any]) async -> UIBackgroundFetchResult {
+        await Refresh.run() ? .newData : .failed
     }
 }
 
@@ -104,6 +98,16 @@ enum QuickAction {
 }
 
 final class SceneDelegate: NSObject, UIWindowSceneDelegate {
+    func scene(_ scene: UIScene, willConnectTo session: UISceneSession, options connectionOptions: UIScene.ConnectionOptions) {
+        #if targetEnvironment(macCatalyst)
+        // Fits a 13" MacBook Air with room to spare; grows to fill a 24" display.
+        if let ws = scene as? UIWindowScene {
+            ws.sizeRestrictions?.minimumSize = CGSize(width: 900, height: 620)
+            ws.titlebar?.titleVisibility = .hidden
+        }
+        #endif
+    }
+
     func windowScene(_ windowScene: UIWindowScene, performActionFor shortcutItem: UIApplicationShortcutItem, completionHandler: @escaping (Bool) -> Void) {
         Task { @MainActor in QuickAction.run(shortcutItem.type) }
         completionHandler(true)

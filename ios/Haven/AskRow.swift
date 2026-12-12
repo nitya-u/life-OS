@@ -37,7 +37,7 @@ struct AskRow: View {
         guard !words.isEmpty else { return }
         text = ""
         focused = false
-        app.openMartha(.init(prompt: "\(lead) \(words)", send: true))
+        app.openMartha(.init(prompt: lead.isEmpty ? words : "\(lead) \(words)", send: true))
     }
 }
 
