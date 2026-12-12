@@ -98,6 +98,16 @@ enum QuickAction {
 }
 
 final class SceneDelegate: NSObject, UIWindowSceneDelegate {
+    func scene(_ scene: UIScene, willConnectTo session: UISceneSession, options connectionOptions: UIScene.ConnectionOptions) {
+        #if targetEnvironment(macCatalyst)
+        // Fits a 13" MacBook Air with room to spare; grows to fill a 24" display.
+        if let ws = scene as? UIWindowScene {
+            ws.sizeRestrictions?.minimumSize = CGSize(width: 900, height: 620)
+            ws.titlebar?.titleVisibility = .hidden
+        }
+        #endif
+    }
+
     func windowScene(_ windowScene: UIWindowScene, performActionFor shortcutItem: UIApplicationShortcutItem, completionHandler: @escaping (Bool) -> Void) {
         Task { @MainActor in QuickAction.run(shortcutItem.type) }
         completionHandler(true)

@@ -132,7 +132,7 @@ struct MarthaView: View {
                         .disabled(chat.lines.isEmpty)
                 }
                 ToolbarItem(placement: .topBarTrailing) {
-                    Button { AppModel.shared.open(path: "/talk?start=1") } label: { Image(systemName: "phone.fill") }
+                    Button { AppModel.shared.callMartha() } label: { Image(systemName: "phone.fill") }
                         .accessibilityLabel("Call Martha")
                 }
                 ToolbarItem(placement: .topBarTrailing) {

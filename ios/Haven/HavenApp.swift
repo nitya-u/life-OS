@@ -46,6 +46,7 @@ final class AppModel: ObservableObject {
     /// Native screens that open over the tabs: training mode and the calendar day view.
     @Published var showTraining = false
     @Published var showCalendar = false
+    @Published var showCall = false
 
     struct PageSheet: Identifiable { var path: String; var id = UUID() }
     @Published var pairError: String?
@@ -86,6 +87,17 @@ final class AppModel: ObservableObject {
     /// A live voice call with Martha, over whatever page you're on (side rail, home-screen shortcut, haven://call).
     func callMartha() {
         guard paired else { return }
+        // iPhone and iPad: a native call through CallKit (12 Dec). Mac: the in-app web call.
+        if MarthaCall.available {
+            let covered = martha != nil || page != nil || showTraining || showCalendar
+            martha = nil
+            page = nil
+            showTraining = false
+            showCalendar = false
+            MarthaCall.shared.start()
+            DispatchQueue.main.asyncAfter(deadline: .now() + (covered ? 0.45 : 0)) { self.showCall = true }
+            return
+        }
         if page?.path.hasPrefix("/talk") == true { martha = nil; return } // already on a call: just show it
         open(path: "/talk?start=1")
     }

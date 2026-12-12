@@ -34,6 +34,7 @@ struct MainTabs: View {
             }
             .sheet(isPresented: $model.showTraining) { TrainingView() }
             .sheet(isPresented: $model.showCalendar) { CalendarDayView() }
+            .fullScreenCover(isPresented: $model.showCall) { CallScreen() }
     }
 
     @ViewBuilder private var shell: some View {

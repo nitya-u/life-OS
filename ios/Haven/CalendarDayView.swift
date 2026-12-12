@@ -48,13 +48,13 @@ struct EventInsight: Codable {
 
 extension AppAPI {
     static func calendar(day: String) async throws -> CalendarDay {
-        let (data, response) = try await HavenAPI.session.data(for: try HavenAPI.request("api/app/calendar?day=\(day)"))
+        let (data, response) = try await HavenAPI.session.data(for: try HavenAPI.request("api/app/calendar", query: ["day": day]))
         try HavenAPI.check(response)
         return try decoder.decode(CalendarDay.self, from: data)
     }
 
     static func insight(_ item: CalendarDay.Item) async throws -> EventInsight? {
-        let (data, response) = try await HavenAPI.session.data(for: try HavenAPI.request("api/app/calendar?kind=\(item.kind)&id=\(item.id)"))
+        let (data, response) = try await HavenAPI.session.data(for: try HavenAPI.request("api/app/calendar", query: ["kind": item.kind, "id": item.id]))
         try HavenAPI.check(response)
         struct Out: Decodable { var insight: EventInsight? }
         return try decoder.decode(Out.self, from: data).insight

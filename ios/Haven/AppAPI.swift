@@ -139,6 +139,7 @@ enum AppAPI {
         r.httpBody = try JSONSerialization.data(withJSONObject: ["ml": ml])
         let (_, response) = try await HavenAPI.session.data(for: r)
         try HavenAPI.check(response)
+        HealthSync.saveWater(ml: ml)
     }
 
     // MARK: Martha
