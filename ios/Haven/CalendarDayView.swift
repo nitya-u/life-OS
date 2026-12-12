@@ -62,11 +62,14 @@ extension AppAPI {
 
     /// Same as dragging on the web grid. Returns Haven's message ("Moved … to Tue 4:30 pm").
     static func move(_ item: CalendarDay.Item, to start: Date) async throws -> (ok: Bool, message: String) {
+        try await move(kind: item.kind, id: item.id, start: start, end: start.addingTimeInterval(item.endsAt.timeIntervalSince(item.startsAt)))
+    }
+
+    static func move(kind: String, id: String, start: Date, end: Date) async throws -> (ok: Bool, message: String) {
         var r = try HavenAPI.request("api/app/calendar", method: "POST")
         r.setValue("application/json", forHTTPHeaderField: "Content-Type")
         let iso = ISO8601DateFormatter()
-        let end = start.addingTimeInterval(item.endsAt.timeIntervalSince(item.startsAt))
-        r.httpBody = try JSONSerialization.data(withJSONObject: ["kind": item.kind, "id": item.id, "starts_at": iso.string(from: start), "ends_at": iso.string(from: end)])
+        r.httpBody = try JSONSerialization.data(withJSONObject: ["kind": kind, "id": id, "starts_at": iso.string(from: start), "ends_at": iso.string(from: end)])
         r.timeoutInterval = 45
         let (data, response) = try await HavenAPI.session.data(for: r)
         try HavenAPI.check(response)

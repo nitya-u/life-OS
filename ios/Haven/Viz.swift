@@ -20,10 +20,10 @@ struct VitalDay: Codable, Hashable {
 extension View {
     /// The web `.card`: raised grey, hairline border, 12pt corners.
     func hvCard(padding: CGFloat = 14) -> some View {
-        self.padding(padding)
+        self.padding(HV.z(padding))
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(HV.raised, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-            .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).stroke(HV.line, lineWidth: 1))
+            .background(HV.raised, in: RoundedRectangle(cornerRadius: HV.z(12), style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: HV.z(12), style: .continuous).stroke(HV.line, lineWidth: HV.z(1)))
     }
 
     /// The page background every Haven screen sits on.
@@ -47,10 +47,10 @@ struct HvHeader: View {
     var action: (() -> Void)? = nil
 
     var body: some View {
-        HStack(spacing: 6) {
-            if let icon { Image(systemName: icon).font(.system(size: 12)).foregroundStyle(HV.muted) }
+        HStack(spacing: HV.z(6)) {
+            if let icon { Image(systemName: icon).font(.system(size: HV.z(12))).foregroundStyle(HV.muted) }
             Text(title).font(HV.text(13, .medium)).foregroundStyle(icon == nil ? HV.muted : HV.ink)
-            Spacer(minLength: 8)
+            Spacer(minLength: HV.z(8))
             if let link {
                 Button { action?() } label: {
                     Text("\(link) →").font(HV.text(12)).foregroundStyle(HV.muted)
@@ -65,7 +65,7 @@ struct HvHeader: View {
 struct HvBar: View {
     let fraction: Double
     var color: Color = HV.accent
-    var height: CGFloat = 4
+    var height: CGFloat = HV.z(4)
     /// Optional marker (a goal line) as a fraction of the width.
     var marker: Double? = nil
 
@@ -75,7 +75,7 @@ struct HvBar: View {
                 Capsule().fill(HV.line)
                 Capsule().fill(color).frame(width: fraction <= 0 ? 0 : max(height, g.size.width * min(1, fraction)))
                 if let marker {
-                    Rectangle().fill(HV.ink.opacity(0.6)).frame(width: 2, height: height + 4).offset(x: g.size.width * min(1, marker) - 1)
+                    Rectangle().fill(HV.ink.opacity(0.6)).frame(width: HV.z(2), height: height + 4).offset(x: g.size.width * min(1, marker) - 1)
                 }
             }
         }
@@ -86,7 +86,7 @@ struct HvBar: View {
 /// A coloured dot (lane, status).
 struct Dot: View {
     let color: Color
-    var size: CGFloat = 8
+    var size: CGFloat = HV.z(8)
     var body: some View { Circle().fill(color).frame(width: size, height: size) }
 }
 
@@ -96,9 +96,9 @@ struct Dot: View {
 struct NestedRings: View {
     struct Ring: Identifiable { var id: String { label }; var value: Double?; var max: Double; var color: Color; var label: String }
     let rings: [Ring]
-    var size: CGFloat = 96
-    var stroke: CGFloat = 10
-    var gap: CGFloat = 3
+    var size: CGFloat = HV.z(96)
+    var stroke: CGFloat = HV.z(10)
+    var gap: CGFloat = HV.z(3)
     @State private var shown = false
 
     var body: some View {
@@ -130,8 +130,8 @@ struct Dial: View {
     let value: Double?
     var max: Double = 100
     let color: Color
-    var size: CGFloat = 120
-    var stroke: CGFloat = 10
+    var size: CGFloat = HV.z(120)
+    var stroke: CGFloat = HV.z(10)
     var center: String? = nil
     var unit: String? = nil
     var caption: String? = nil
@@ -146,15 +146,15 @@ struct Dial: View {
                     .trim(from: 0, to: shown ? v : 0)
                     .stroke(color, style: StrokeStyle(lineWidth: stroke, lineCap: .round))
                     .rotationEffect(.degrees(-90))
-                    .shadow(color: color.opacity(0.4), radius: 6)
+                    .shadow(color: color.opacity(0.4), radius: HV.z(6))
             }
-            VStack(spacing: 3) {
-                HStack(alignment: .firstTextBaseline, spacing: 1) {
+            VStack(spacing: HV.z(3)) {
+                HStack(alignment: .firstTextBaseline, spacing: HV.z(1)) {
                     Text(center ?? value.map { String(Int($0.rounded())) } ?? "—").font(HV.big(size * 0.24))
                     if value != nil, let unit { Text(unit).font(HV.text(size * 0.12)).foregroundStyle(HV.muted) }
                 }
                 if let caption {
-                    Text(caption).font(HV.text(11)).foregroundStyle(HV.muted).multilineTextAlignment(.center).lineLimit(2).padding(.horizontal, 6)
+                    Text(caption).font(HV.text(11)).foregroundStyle(HV.muted).multilineTextAlignment(.center).lineLimit(2).padding(.horizontal, HV.z(6))
                 }
             }
         }
@@ -167,8 +167,8 @@ struct Dial: View {
 /// Strain on Whoop's 0–21 scale: a 270° gauge with quiet ticks at 10, 14 and 18.
 struct StrainGauge: View {
     let value: Double?
-    var size: CGFloat = 120
-    var stroke: CGFloat = 10
+    var size: CGFloat = HV.z(120)
+    var stroke: CGFloat = HV.z(10)
     var caption = true
     @State private var shown = false
 
@@ -182,18 +182,18 @@ struct StrainGauge: View {
                 Circle().trim(from: 0, to: shown ? 0.75 * v : 0)
                     .stroke(HV.strain, style: StrokeStyle(lineWidth: stroke, lineCap: .round))
                     .rotationEffect(.degrees(135))
-                    .shadow(color: HV.strain.opacity(0.4), radius: 6)
+                    .shadow(color: HV.strain.opacity(0.4), radius: HV.z(6))
             }
             if size > 60 {
                 ForEach([10.0, 14.0, 18.0], id: \.self) { s in
                     let a = Angle.degrees(135 + s / 21 * 270)
                     let r = (size - stroke) / 2 - stroke / 2 - 4
-                    Rectangle().fill(HV.faint).frame(width: 1, height: 4)
+                    Rectangle().fill(HV.faint).frame(width: HV.z(1), height: HV.z(4))
                         .offset(y: -r)
                         .rotationEffect(a + .degrees(90))
                 }
             }
-            VStack(spacing: 3) {
+            VStack(spacing: HV.z(3)) {
                 Text(value.map { String(format: "%.1f", $0) } ?? "—").font(HV.big(size * 0.24))
                 if caption { Text(HV.strainWord(value)).font(HV.text(11)).foregroundStyle(HV.muted) }
             }
@@ -219,15 +219,15 @@ private func weekdayLetter(_ ymd: String) -> String {
 struct RecoveryBars: View {
     let days: [VitalDay]
     let today: String
-    var height: CGFloat = 40
+    var height: CGFloat = HV.z(40)
     var labels = true
 
     var body: some View {
-        HStack(alignment: .bottom, spacing: 3) {
+        HStack(alignment: .bottom, spacing: HV.z(3)) {
             ForEach(days, id: \.day) { d in
-                VStack(spacing: 4) {
+                VStack(spacing: HV.z(4)) {
                     let b = HV.recoveryBand(d.recovery)
-                    VStack { Spacer(minLength: 0)
+                    VStack { Spacer(minLength: HV.z(0))
                         UnevenRoundedRectangle(topLeadingRadius: 3, bottomLeadingRadius: 1, bottomTrailingRadius: 1, topTrailingRadius: 3)
                             .fill(b.color.opacity(d.recovery == nil ? 0.4 : d.day == today ? 1 : 0.7))
                             .frame(height: d.recovery.map { Swift.max(4, $0 / 100 * height) } ?? 3)
@@ -247,21 +247,21 @@ struct RecoveryBars: View {
 struct SleepBars: View {
     let days: [VitalDay]
     let today: String
-    var height: CGFloat = 40
+    var height: CGFloat = HV.z(40)
 
     var body: some View {
         let top = Swift.max(9, days.map { Swift.max($0.sleepHours ?? 0, $0.sleepNeed ?? 0) }.max() ?? 9)
-        HStack(alignment: .bottom, spacing: 3) {
+        HStack(alignment: .bottom, spacing: HV.z(3)) {
             ForEach(days, id: \.day) { d in
-                VStack(spacing: 4) {
+                VStack(spacing: HV.z(4)) {
                     ZStack(alignment: .bottom) {
-                        VStack { Spacer(minLength: 0)
+                        VStack { Spacer(minLength: HV.z(0))
                             UnevenRoundedRectangle(topLeadingRadius: 3, bottomLeadingRadius: 1, bottomTrailingRadius: 1, topTrailingRadius: 3)
                                 .fill(HV.sleep.opacity(d.sleepHours == nil ? 0.3 : d.day == today ? 1 : 0.7))
                                 .frame(height: d.sleepHours.map { $0 / top * height } ?? 3)
                         }
                         if let need = d.sleepNeed {
-                            Capsule().fill(HV.ink.opacity(0.4)).frame(height: 2).offset(y: -need / top * height)
+                            Capsule().fill(HV.ink.opacity(0.4)).frame(height: HV.z(2)).offset(y: -need / top * height)
                         }
                     }
                     .frame(height: height)
@@ -277,7 +277,7 @@ struct SleepBars: View {
 struct Spark: View {
     let values: [Double?]
     var color: Color = HV.ink
-    var height: CGFloat = 32
+    var height: CGFloat = HV.z(32)
 
     var body: some View {
         GeometryReader { g in
@@ -292,16 +292,16 @@ struct Spark: View {
                 let avg = ys.reduce(0, +) / Double(ys.count)
                 ZStack {
                     Path { p in p.move(to: CGPoint(x: 0, y: y(avg))); p.addLine(to: CGPoint(x: w, y: y(avg))) }
-                        .stroke(HV.faint, style: StrokeStyle(lineWidth: 1, dash: [3, 3]))
+                        .stroke(HV.faint, style: StrokeStyle(lineWidth: HV.z(1), dash: [3, 3]))
                     Path { p in
                         for (k, pt) in pts.enumerated() {
                             let c = CGPoint(x: x(pt.0), y: y(pt.1))
                             if k == 0 { p.move(to: c) } else { p.addLine(to: c) }
                         }
                     }
-                    .stroke(color, style: StrokeStyle(lineWidth: 2, lineCap: .round, lineJoin: .round))
+                    .stroke(color, style: StrokeStyle(lineWidth: HV.z(2), lineCap: .round, lineJoin: .round))
                     let last = pts.last!
-                    Circle().fill(color).frame(width: 7, height: 7).position(x: x(last.0), y: y(last.1))
+                    Circle().fill(color).frame(width: HV.z(7), height: HV.z(7)).position(x: x(last.0), y: y(last.1))
                 }
             }
         }
@@ -346,14 +346,14 @@ struct HvPill: View {
 
     var body: some View {
         Button(action: action) {
-            HStack(spacing: 5) {
-                if let icon { Image(systemName: icon).font(.system(size: 11, weight: .medium)) }
+            HStack(spacing: HV.z(5)) {
+                if let icon { Image(systemName: icon).font(.system(size: HV.z(11), weight: .medium)) }
                 Text(title).font(HV.text(13, .medium)).lineLimit(1)
             }
             .foregroundStyle(filled ? Color.white : (tint ?? HV.ink))
-            .padding(.horizontal, 12).frame(height: 30)
+            .padding(.horizontal, HV.z(12)).frame(height: HV.z(30))
             .background(filled ? (tint ?? HV.strain) : HV.surface, in: Capsule())
-            .overlay(Capsule().stroke(filled ? Color.clear : HV.line, lineWidth: 1))
+            .overlay(Capsule().stroke(filled ? Color.clear : HV.line, lineWidth: HV.z(1)))
             .contentShape(Capsule())
         }
         .buttonStyle(.plain)
@@ -368,14 +368,14 @@ struct HvChips<T: Hashable>: View {
 
     var body: some View {
         ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: 6) {
+            HStack(spacing: HV.z(6)) {
                 ForEach(options, id: \.self) { o in
                     Button { withAnimation(.snappy) { selection = o } } label: {
                         Text(label(o)).font(HV.text(13, selection == o ? .semibold : .regular))
                             .foregroundStyle(selection == o ? HV.ink : HV.muted)
-                            .padding(.horizontal, 12).frame(height: 30)
+                            .padding(.horizontal, HV.z(12)).frame(height: HV.z(30))
                             .background(selection == o ? HV.hover : Color.clear, in: Capsule())
-                            .overlay(Capsule().stroke(selection == o ? HV.line : Color.clear, lineWidth: 1))
+                            .overlay(Capsule().stroke(selection == o ? HV.line : Color.clear, lineWidth: HV.z(1)))
                     }
                     .buttonStyle(.plain)
                 }
@@ -391,29 +391,29 @@ struct HvAskBox: View {
     var body: some View {
         AskRow(placeholder: placeholder, lead: lead)
             .font(HV.text(15))
-            .padding(12)
-            .background(HV.raised, in: RoundedRectangle(cornerRadius: 12))
-            .overlay(RoundedRectangle(cornerRadius: 12).stroke(HV.line, lineWidth: 1))
+            .padding(HV.z(12))
+            .background(HV.raised, in: RoundedRectangle(cornerRadius: HV.z(12)))
+            .overlay(RoundedRectangle(cornerRadius: HV.z(12)).stroke(HV.line, lineWidth: HV.z(1)))
     }
 }
 
 /// A scrolling Haven page: big title, then cards, centred with a max width on iPad and Mac.
 struct HvScreen<Content: View>: View {
     let title: String
-    var maxWidth: CGFloat = 1300
+    var maxWidth: CGFloat = HV.z(1300)
     var refresh: (() async -> Void)? = nil
     @ViewBuilder let content: (CGFloat) -> Content
 
     var body: some View {
         GeometryReader { g in
             ScrollView {
-                VStack(alignment: .leading, spacing: 14) {
-                    Text(title).font(HV.text(g.size.width >= 640 ? 26 : 22, .semibold)).foregroundStyle(HV.ink)
+                VStack(alignment: .leading, spacing: HV.z(14)) {
+                    Text(title).font(HV.text(g.size.width >= HV.z(640) ? 26 : 22, .semibold)).foregroundStyle(HV.ink)
                     content(g.size.width)
                 }
-                .padding(.horizontal, g.size.width >= 640 ? 28 : 16)
-                .padding(.top, 12)
-                .padding(.bottom, 28)
+                .padding(.horizontal, g.size.width >= HV.z(640) ? HV.z(28) : HV.z(16))
+                .padding(.top, HV.z(12))
+                .padding(.bottom, HV.z(28))
                 .frame(maxWidth: maxWidth)
                 .frame(maxWidth: .infinity)
             }
@@ -427,10 +427,10 @@ extension View {
     /// A List row drawn as a web card (keeps native swipe actions on iPhone).
     func hvListRow() -> some View {
         self.listRowBackground(
-            RoundedRectangle(cornerRadius: 12, style: .continuous)
+            RoundedRectangle(cornerRadius: HV.z(12), style: .continuous)
                 .fill(HV.raised)
-                .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).stroke(HV.line, lineWidth: 1))
-                .padding(.horizontal, 16).padding(.vertical, 4)
+                .overlay(RoundedRectangle(cornerRadius: HV.z(12), style: .continuous).stroke(HV.line, lineWidth: HV.z(1)))
+                .padding(.horizontal, HV.z(16)).padding(.vertical, HV.z(4))
         )
         .listRowSeparator(.hidden)
         .listRowInsets(EdgeInsets(top: 14, leading: 30, bottom: 14, trailing: 30))
@@ -451,13 +451,13 @@ struct HvMeter: View {
     let fraction: Double
     var color: Color = HV.accent
     var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
+        VStack(alignment: .leading, spacing: HV.z(6)) {
             HStack(alignment: .firstTextBaseline) {
                 Text(title).font(HV.text(14)).foregroundStyle(HV.ink).lineLimit(1)
-                Spacer(minLength: 8)
+                Spacer(minLength: HV.z(8))
                 Text(value).font(HV.text(13).monospacedDigit()).foregroundStyle(HV.muted)
             }
-            HvBar(fraction: fraction, color: color, height: 5)
+            HvBar(fraction: fraction, color: color, height: HV.z(5))
         }
     }
 }
